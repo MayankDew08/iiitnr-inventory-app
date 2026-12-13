@@ -4,9 +4,8 @@ services:
     runtime: docker
     plan: free
     region: singapore
-    rootDir: backend
-    dockerfilePath: ./Dockerfile
     dockerContext: .
+    dockerfilePath: backend/Dockerfile.demo
     healthCheckPath: /health
     autoDeploy: true
     envVars:

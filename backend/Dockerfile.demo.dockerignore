@@ -1,0 +1,80 @@
+# Build context for backend/Dockerfile.demo, built from the repository root
+# (Render). Mirrors backend/.dockerignore, adjusted for the root context so only
+# what the image copies is uploaded: VERSION plus
+# backend/{package.json,bun.lock,src,scripts,entrypoint.ts}.
+#
+# BuildKit resolves <Dockerfile>.dockerignore from the Dockerfile's directory;
+# Podman/Buildah do the same (verified with podman 6.2.1). Older builders may
+# need `--ignorefile backend/Dockerfile.demo.dockerignore`.
+
+# Version control and CI
+.git/
+.github/
+.gitignore
+.gitattributes
+
+# Clients, docs and tooling the backend image never copies
+app/
+docs/
+bin/
+.claude/
+.devcontainer/
+.codacy.yaml
+.freebuff/
+mise.toml
+renovate.json
+*.md
+
+# Dependencies are installed inside the image
+node_modules/
+backend/node_modules/
+
+# Build outputs
+backend/dist/
+backend/build/
+backend/server/
+*.tsbuildinfo
+**/*.tsbuildinfo
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+
+# OS and IDE files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs and test results
+*.log
+logs/
+coverage/
+.nyc_output/
+
+# Temp files
+tmp/
+/tmp/
+
+# Backend files that are not part of the runtime image
+backend/tests/
+backend/__tests__/
+backend/uploads/
+backend/certs/
+backend/.bun/
+backend/bun.lockb
+backend/.husky/
+backend/*.test.ts
+backend/*.spec.ts
+backend/*.md
+backend/.eslintrc*
+backend/.prettierrc*
+backend/Dockerfile
+backend/Dockerfile.demo
+backend/.dockerignore
+backend/Dockerfile.demo.dockerignore
+backend/compose.demo.yaml
+backend/compose*.yaml
