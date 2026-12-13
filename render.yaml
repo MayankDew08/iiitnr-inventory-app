@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: iiitnr-inventory-demo-api
+    runtime: docker
+    plan: free
+    region: singapore
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DEMO_MODE
+        value: "true"
+      - key: MAIL_ENABLED
+        value: "false"
+      - key: DEMO_RESET_INTERVAL_HOURS
+        value: "12"
+      - key: ALLOWED_ORIGINS
+        value: https://iiitnr-inventory-demo.pages.dev
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DEMO_RESET_TOKEN
+        sync: false
