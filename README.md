@@ -428,6 +428,7 @@ If you have `just` runner installed, you can use the following shortcuts from th
 | [docs/schema.md](docs/schema.md) | The full entity-relationship diagram — **generated** from the Drizzle schema |
 | [docs/request-lifecycle.md](docs/request-lifecycle.md) | The request state machine, status reference and the background sweeps |
 | [docs/deployment.md](docs/deployment.md) | Production topology, environment variables and the deploy procedure |
+| [docs/demo-mode.md](docs/demo-mode.md) | The optional ephemeral demo mode: enabling it, its accounts/reset schedule, and pointing the web client at a hosted demo backend |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Common failures and how to fix them |
 | [docs/ui-conventions.md](docs/ui-conventions.md) | Compose width caps, bars, cards, theming and control conventions |
 | [docs/ui-guidelines.md](docs/ui-guidelines.md) | Filter, dialog, quantity and status-copy rules for the shared UI |

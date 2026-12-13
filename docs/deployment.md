@@ -99,6 +99,27 @@ after a student has paid. Proofs written before the move to `private-uploads/` (
 instead of a bare file name) are repaired once with
 `bun run scripts/move-payment-proofs.ts`, then the old files are deleted by hand.
 
+## Ephemeral demo mode
+
+An optional sandboxed demo (`DEMO_MODE=true`) can be hosted separately from
+production — see [demo-mode.md](demo-mode.md) for the full operator guide,
+including how to point a locally served WasmJs web client at a live hosted demo
+backend (`just web-api <api-base-url>` / `just web-api-build <api-base-url>`).
+
+Key facts for a deployment:
+
+- **Off by default.** With `DEMO_MODE` unset/false there are no `/demo/*` routes,
+  no seeded accounts and no reset scheduler, and behaviour is unchanged.
+- **Dedicated database and `JWT_SECRET` only.** Every reset (default every
+  12 hours, `DEMO_RESET_INTERVAL_HOURS`) truncates all business tables and
+  reseeds a deterministic baseline, so demo mode must never share the
+  production database. `backend/compose.demo.yaml` provides an isolated stack
+  (its own PostgreSQL and volumes) for this:
+  `podman compose -f backend/compose.demo.yaml up --build -d`
+- **Mail is suppressed** in demo mode even when `MAIL_ENABLED=true`.
+- `DEMO_RESET_TOKEN`, when set, exposes the token-protected `POST /demo/reset`;
+  leave it unset unless an operator needs manual resets.
+
 ## Releases
 
 ```bash

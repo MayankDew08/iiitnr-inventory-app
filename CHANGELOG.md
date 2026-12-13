@@ -20,6 +20,11 @@ preserved; grouping the file the same way just makes it easier to read.
 -->
 # Changelog
 
+## Unreleased
+- new: A demo server can now be explored without a Google account — pick Student, Faculty, Lab assistant, Admin or Pending on the login screen, switch roles instantly from the banner while you explore, and the data resets itself on a schedule so every visit starts from the same clean slate
+- ui: In demo mode a small banner shows when the demo data resets next and which role you are currently exploring as
+- improved: On web and desktop, where the camera QR scan is unavailable, the request scan dialog now offers a one-tap shortcut to the seeded ready-to-issue demo request
+
 ## 1.19.1
 - new: When returning items, admins and lab assistants can now mark each item as Returned, Consumed or Lost. Consumed and lost units are recorded against the request and removed from total stock
 - new: Every filter dropdown (Requests, Issued, Completed, Labs and Category) now starts with an "All" checkbox that selects or clears that whole dropdown at once

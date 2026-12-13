@@ -1,6 +1,7 @@
 package com.iiitnr.inventoryapp.shared
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -16,6 +17,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -28,14 +30,20 @@ import com.iiitnr.inventoryapp.data.Version
 import com.iiitnr.inventoryapp.data.api.AuthEvent
 import com.iiitnr.inventoryapp.data.api.AuthEventManager
 import com.iiitnr.inventoryapp.data.checkForUpdate
+import com.iiitnr.inventoryapp.data.demo.DemoModeController
+import com.iiitnr.inventoryapp.data.demo.demoHomeDestination
+import com.iiitnr.inventoryapp.data.models.DemoRole
 import com.iiitnr.inventoryapp.data.notifications.NotificationStreamService
 import com.iiitnr.inventoryapp.data.storage.TokenManager
 import com.iiitnr.inventoryapp.data.storage.WhatsNewSettings
 import com.iiitnr.inventoryapp.data.storage.whatsNewEntriesToShow
 import com.iiitnr.inventoryapp.ui.components.common.WhatsNewDialog
+import com.iiitnr.inventoryapp.ui.components.demo.DemoBanner
+import com.iiitnr.inventoryapp.ui.components.demo.DemoRoleSwitchDialog
 import com.iiitnr.inventoryapp.ui.screens.AboutScreen
 import com.iiitnr.inventoryapp.ui.screens.AuditLogScreen
 import com.iiitnr.inventoryapp.ui.screens.ComponentsScreen
+import com.iiitnr.inventoryapp.ui.screens.DemoPendingScreen
 import com.iiitnr.inventoryapp.ui.screens.FinesAdminScreen
 import com.iiitnr.inventoryapp.ui.screens.FinesAdminStudentDetailScreen
 import com.iiitnr.inventoryapp.ui.screens.FinesScreen
@@ -51,12 +59,15 @@ import com.iiitnr.inventoryapp.ui.screens.payment.PaymentScreen
 import com.iiitnr.inventoryapp.utils.SystemNotification
 import com.iiitnr.inventoryapp.utils.SystemNotifier
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.compose.koinInject
 
 private const val RESTORE_TIMEOUT_MS = 10_000L
+private const val DEMO_DETECT_TIMEOUT_MS = 4_000L
+private const val DEMO_RESET_REFRESH_DELAY_MS = 8_000L
 private const val UPDATE_DOWNLOAD_URL = "https://inventory.iiitnr.ac.in/download"
 
 @Composable
@@ -72,6 +83,7 @@ fun App(
     changelogRepository: ChangelogRepository = koinInject(),
     notificationStreamService: NotificationStreamService = koinInject(),
     systemNotifier: SystemNotifier = koinInject(),
+    demoController: DemoModeController = koinInject(),
 ) {
     Surface(modifier = Modifier.fillMaxSize()) {
         val navController = rememberNavController()
@@ -80,6 +92,14 @@ fun App(
         val uriHandler = LocalUriHandler.current
         var startDestination by remember { mutableStateOf<String?>(null) }
         var whatsNewEntries by remember { mutableStateOf<List<ChangelogEntry>?>(null) }
+        var showDemoRoleSwitch by remember { mutableStateOf(false) }
+
+        fun navigateToSessionHome() {
+            navController.navigate(demoHomeDestination(demoController.currentRole)) {
+                popUpTo(0) { inclusive = true }
+                launchSingleTop = true
+            }
+        }
 
         LaunchedEffect(startDestination) {
             if (startDestination == null) return@LaunchedEffect
@@ -100,36 +120,15 @@ fun App(
                 }
             }
             scope.launch {
-                val token =
-                    tokenManager.token.first()
-                        ?: withTimeoutOrNull(RESTORE_TIMEOUT_MS) { tokenManager.restoreSession() }
-                startDestination = if (token != null) "components" else "login"
+                startDestination = resolveStartDestination(tokenManager, demoController)
             }
             scope.launch {
-                try {
-                    checkForUpdate()?.let { serverVersion ->
-                        systemNotifier.show(
-                            SystemNotification(
-                                id = "app-update-$serverVersion",
-                                title = "Update available",
-                                body = "Version $serverVersion is available.",
-                                openUrl = UPDATE_DOWNLOAD_URL,
-                            ),
-                        )
-                        val result =
-                            snackbarHostState.showSnackbar(
-                                message = "Update available: $serverVersion",
-                                actionLabel = if (isWeb) "Reload" else "Download",
-                                duration = androidx.compose.material3.SnackbarDuration.Short,
-                            )
-                        if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
-                            onUpdateAction?.invoke() ?: uriHandler.openUri(UPDATE_DOWNLOAD_URL)
-                        }
-                    }
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    // Silently fail on version check
+                tokenManager.token.collect { token ->
+                    if (token == null) demoController.onSessionCleared()
                 }
+            }
+            scope.launch {
+                checkForUpdateAndNotify(isWeb, systemNotifier, snackbarHostState, onUpdateAction, uriHandler)
             }
             scope.launch {
                 AuthEventManager.events.collect { event ->
@@ -150,6 +149,8 @@ fun App(
             }
         }
 
+        DemoCountdownEffect(demoController)
+
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             modifier = Modifier.fillMaxSize(),
@@ -163,185 +164,327 @@ fun App(
                     },
                 )
             }
-            Box(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
-                startDestination?.let { destination ->
-                    NavHost(
-                        navController = navController,
-                        startDestination = destination,
-                    ) {
-                        composable("login") {
-                            LoginScreen(
-                                onLoginSuccess = {
+            Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
+                if (demoController.isDemoMode && demoController.currentUser != null) {
+                    DemoBanner(
+                        secondsUntilReset = demoController.secondsUntilReset,
+                        currentRole = demoController.currentRole,
+                        onSwitchRole = { showDemoRoleSwitch = true },
+                    )
+                }
+                Box(modifier = Modifier.fillMaxSize().weight(1f)) {
+                    startDestination?.let { destination ->
+                        NavHost(
+                            navController = navController,
+                            startDestination = destination,
+                        ) {
+                            composable("login") {
+                                LoginScreen(
+                                    onLoginSuccess = { navigateToSessionHome() },
+                                    onNavigateToRegister = {
+                                        navController.navigate("register")
+                                    },
+                                    onGoogleSignInClick = onGoogleSignInClick,
+                                )
+                            }
+                            composable("register") {
+                                RegisterScreen(onRegisterSuccess = {
                                     navController.navigate("components") {
-                                        popUpTo("login") { inclusive = true }
+                                        popUpTo("register") { inclusive = true }
                                     }
-                                },
-                                onNavigateToRegister = {
-                                    navController.navigate("register")
-                                },
-                                onGoogleSignInClick = onGoogleSignInClick,
-                            )
-                        }
-                        composable("register") {
-                            RegisterScreen(onRegisterSuccess = {
-                                navController.navigate("components") {
-                                    popUpTo("register") { inclusive = true }
-                                }
-                            }, onNavigateToLogin = {
-                                navController.navigate("login") {
-                                    popUpTo("register") { inclusive = true }
-                                }
-                            })
-                        }
-                        composable("components") {
-                            ComponentsScreen(
-                                onNavigateToRequests = {
+                                }, onNavigateToLogin = {
+                                    navController.navigate("login") {
+                                        popUpTo("register") { inclusive = true }
+                                    }
+                                })
+                            }
+                            composable("demo_pending") {
+                                DemoPendingScreen(
+                                    email = demoController.currentUser?.email,
+                                    onSwitchRole = { showDemoRoleSwitch = true },
+                                    onSignOut = {
+                                        scope.launch {
+                                            demoController.signOut()
+                                            navController.navigate("login") {
+                                                popUpTo(0) { inclusive = true }
+                                                launchSingleTop = true
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                            composable("components") {
+                                ComponentsScreen(
+                                    onNavigateToRequests = {
+                                        navController.navigate("requests")
+                                    },
+                                    onNavigateToProfile = {
+                                        navController.navigate("profile")
+                                    },
+                                    onNavigateToNotifications = {
+                                        navController.navigate("notifications")
+                                    },
+                                    onNavigateToFines = {
+                                        navController.navigate("fines")
+                                    },
+                                    onNavigateToFinesAdmin = {
+                                        navController.navigate("fines_admin")
+                                    },
+                                    onExportCsv = onExportComponentsCsv,
+                                    onImportCsv = onImportComponentsCsv,
+                                )
+                            }
+                            composable("fines") {
+                                FinesScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onStartPayment = { navController.navigate("payment/new") },
+                                    onResumePayment = { navController.navigate("payment/resume") },
+                                )
+                            }
+                            composable("payment/new") {
+                                PaymentScreen(
+                                    start = "new",
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onDone = {
+                                        navController.navigate("fines") {
+                                            popUpTo("fines") { inclusive = true }
+                                        }
+                                    },
+                                )
+                            }
+                            composable("payment/resume") {
+                                PaymentScreen(
+                                    start = "resume",
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onDone = {
+                                        navController.navigate("fines") {
+                                            popUpTo("fines") { inclusive = true }
+                                        }
+                                    },
+                                )
+                            }
+                            composable("fines_admin") {
+                                FinesAdminScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onStudentClick = { userId -> navController.navigate("fines_admin/$userId") },
+                                    onNavigateToPaymentVerifications = {
+                                        navController.navigate("payment_verifications")
+                                    },
+                                )
+                            }
+                            composable(
+                                route = "fines_admin/{userId}",
+                                arguments = listOf(navArgument("userId") { type = NavType.StringType }),
+                            ) { backStackEntry ->
+                                val userId = backStackEntry.arguments?.read { getString("userId") }.orEmpty()
+                                FinesAdminStudentDetailScreen(
+                                    userId = userId,
+                                    onNavigateBack = { navController.popBackStack() },
+                                )
+                            }
+                            composable("profile") {
+                                ProfileScreen(onLogout = {
+                                    navController.navigate("login") {
+                                        popUpTo(0) { inclusive = true }
+                                    }
+                                }, onNavigateBack = {
+                                    navController.popBackStack()
+                                }, onNavigateToRequests = {
                                     navController.navigate("requests")
-                                },
-                                onNavigateToProfile = {
-                                    navController.navigate("profile")
-                                },
-                                onNavigateToNotifications = {
+                                }, onNavigateToAuditLog = {
+                                    navController.navigate("audit_log")
+                                }, onNavigateToUserManagement = {
+                                    navController.navigate("user_management")
+                                }, onNavigateToNotifications = {
                                     navController.navigate("notifications")
-                                },
-                                onNavigateToFines = {
+                                }, onNavigateToFines = {
                                     navController.navigate("fines")
-                                },
-                                onNavigateToFinesAdmin = {
+                                }, onNavigateToFinesAdmin = {
                                     navController.navigate("fines_admin")
-                                },
-                                onExportCsv = onExportComponentsCsv,
-                                onImportCsv = onImportComponentsCsv,
-                            )
-                        }
-                        composable("fines") {
-                            FinesScreen(
-                                onNavigateBack = { navController.popBackStack() },
-                                onStartPayment = { navController.navigate("payment/new") },
-                                onResumePayment = { navController.navigate("payment/resume") },
-                            )
-                        }
-                        composable("payment/new") {
-                            PaymentScreen(
-                                start = "new",
-                                onNavigateBack = { navController.popBackStack() },
-                                onDone = {
-                                    navController.navigate("fines") {
-                                        popUpTo("fines") { inclusive = true }
-                                    }
-                                },
-                            )
-                        }
-                        composable("payment/resume") {
-                            PaymentScreen(
-                                start = "resume",
-                                onNavigateBack = { navController.popBackStack() },
-                                onDone = {
-                                    navController.navigate("fines") {
-                                        popUpTo("fines") { inclusive = true }
-                                    }
-                                },
-                            )
-                        }
-                        composable("fines_admin") {
-                            FinesAdminScreen(
-                                onNavigateBack = { navController.popBackStack() },
-                                onStudentClick = { userId -> navController.navigate("fines_admin/$userId") },
-                                onNavigateToPaymentVerifications = {
-                                    navController.navigate("payment_verifications")
-                                },
-                            )
-                        }
-                        composable(
-                            route = "fines_admin/{userId}",
-                            arguments = listOf(navArgument("userId") { type = NavType.StringType }),
-                        ) { backStackEntry ->
-                            val userId = backStackEntry.arguments?.read { getString("userId") }.orEmpty()
-                            FinesAdminStudentDetailScreen(
-                                userId = userId,
-                                onNavigateBack = { navController.popBackStack() },
-                            )
-                        }
-                        composable("profile") {
-                            ProfileScreen(onLogout = {
-                                navController.navigate("login") {
-                                    popUpTo(0) { inclusive = true }
-                                }
-                            }, onNavigateBack = {
-                                navController.popBackStack()
-                            }, onNavigateToRequests = {
-                                navController.navigate("requests")
-                            }, onNavigateToAuditLog = {
-                                navController.navigate("audit_log")
-                            }, onNavigateToUserManagement = {
-                                navController.navigate("user_management")
-                            }, onNavigateToNotifications = {
-                                navController.navigate("notifications")
-                            }, onNavigateToFines = {
-                                navController.navigate("fines")
-                            }, onNavigateToFinesAdmin = {
-                                navController.navigate("fines_admin")
-                            }, onNavigateToAbout = {
-                                navController.navigate("about")
-                            })
-                        }
-                        composable("about") {
-                            AboutScreen(
-                                onNavigateBack = { navController.popBackStack() },
-                                onUpdateAction = onUpdateAction,
-                            )
-                        }
-                        composable("notifications") {
-                            NotificationsScreen(
-                                onNavigateBack = { navController.popBackStack() },
-                                onOpenRequest = {
-                                    navController.navigate("requests")
-                                },
-                            )
-                        }
-                        composable("requests") {
-                            RequestsScreen(onNavigateBack = {
-                                navController.popBackStack()
-                            }, onNavigateToNotifications = {
-                                navController.navigate("notifications")
-                            }, onExportCsv = onExportRequestsCsv)
-                        }
-                        composable("audit_log") {
-                            AuditLogScreen(
-                                onNavigateBack = { navController.popBackStack() },
-                            )
-                        }
-                        composable("user_management") {
-                            UserManagementScreen(
-                                onNavigateBack = { navController.popBackStack() },
-                            )
-                        }
-                        composable("payment_verifications") {
-                            PaymentVerificationsScreen(
-                                onNavigateBack = { navController.popBackStack() },
-                                onOpenPayment = { paymentId ->
-                                    navController.navigate("payment_verification/$paymentId")
-                                },
-                            )
-                        }
-                        composable("payment_verification/{paymentId}") { backStackEntry ->
-                            val paymentId =
-                                backStackEntry.arguments
-                                    ?.read { getStringOrNull("paymentId") }
-                                    .orEmpty()
-                            PaymentVerificationDetailScreen(
-                                paymentId = paymentId,
-                                onNavigateBack = { navController.popBackStack() },
-                                onResolved = {
-                                    navController.navigate("payment_verifications") {
-                                        popUpTo("payment_verifications") { inclusive = true }
-                                    }
-                                },
-                            )
+                                }, onNavigateToAbout = {
+                                    navController.navigate("about")
+                                })
+                            }
+                            composable("about") {
+                                AboutScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onUpdateAction = onUpdateAction,
+                                )
+                            }
+                            composable("notifications") {
+                                NotificationsScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onOpenRequest = {
+                                        navController.navigate("requests")
+                                    },
+                                )
+                            }
+                            composable("requests") {
+                                RequestsScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onNavigateToNotifications = { navController.navigate("notifications") },
+                                    onExportCsv = onExportRequestsCsv,
+                                    demoRequestId = demoController.status?.readyRequestId,
+                                )
+                            }
+                            composable("audit_log") {
+                                AuditLogScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                )
+                            }
+                            composable("user_management") {
+                                UserManagementScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                )
+                            }
+                            composable("payment_verifications") {
+                                PaymentVerificationsScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onOpenPayment = { paymentId ->
+                                        navController.navigate("payment_verification/$paymentId")
+                                    },
+                                )
+                            }
+                            composable("payment_verification/{paymentId}") { backStackEntry ->
+                                val paymentId =
+                                    backStackEntry.arguments
+                                        ?.read { getStringOrNull("paymentId") }
+                                        .orEmpty()
+                                PaymentVerificationDetailScreen(
+                                    paymentId = paymentId,
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onResolved = {
+                                        navController.navigate("payment_verifications") {
+                                            popUpTo("payment_verifications") { inclusive = true }
+                                        }
+                                    },
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+
+        DemoRoleSwitchHost(
+            demoController = demoController,
+            visible = showDemoRoleSwitch,
+            onDismiss = {
+                showDemoRoleSwitch = false
+                demoController.clearError()
+            },
+            onSwitched = {
+                showDemoRoleSwitch = false
+                navigateToSessionHome()
+            },
+        )
     }
+}
+
+private suspend fun checkForUpdateAndNotify(
+    isWeb: Boolean,
+    systemNotifier: SystemNotifier,
+    snackbarHostState: SnackbarHostState,
+    onUpdateAction: (() -> Unit)?,
+    uriHandler: UriHandler,
+) {
+    try {
+        checkForUpdate()?.let { serverVersion ->
+            systemNotifier.show(
+                SystemNotification(
+                    id = "app-update-$serverVersion",
+                    title = "Update available",
+                    body = "Version $serverVersion is available.",
+                    openUrl = UPDATE_DOWNLOAD_URL,
+                ),
+            )
+            val result =
+                snackbarHostState.showSnackbar(
+                    message = "Update available: $serverVersion",
+                    actionLabel = if (isWeb) "Reload" else "Download",
+                    duration = androidx.compose.material3.SnackbarDuration.Short,
+                )
+            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                onUpdateAction?.invoke() ?: uriHandler.openUri(UPDATE_DOWNLOAD_URL)
+            }
+        }
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        // Silently fail on version check
+    }
+}
+
+private suspend fun resolveStartDestination(
+    tokenManager: TokenManager,
+    demoController: DemoModeController,
+): String {
+    val token =
+        tokenManager.token.first()
+            ?: withTimeoutOrNull(RESTORE_TIMEOUT_MS) { tokenManager.restoreSession() }
+    val destination: String
+    if (token == null) {
+        // Detection only controls whether the demo login cards are shown;
+        // never hold the normal login screen behind it.
+        withTimeoutOrNull(DEMO_DETECT_TIMEOUT_MS) { demoController.detectDemoMode() }
+        destination = "login"
+    } else {
+        val demoEnabled =
+            withTimeoutOrNull(DEMO_DETECT_TIMEOUT_MS) { demoController.detectDemoMode() } ?: false
+        destination =
+            if (!demoEnabled) {
+                "components"
+            } else {
+                val user =
+                    withTimeoutOrNull(RESTORE_TIMEOUT_MS) { demoController.restoreCurrentUser(token) }
+                if (user == null && tokenManager.token.first() == null) {
+                    "login"
+                } else {
+                    demoHomeDestination(user?.role)
+                }
+            }
+    }
+    return destination
+}
+
+@Composable
+private fun DemoCountdownEffect(demoController: DemoModeController) {
+    LaunchedEffect(demoController.isDemoMode) {
+        if (!demoController.isDemoMode) return@LaunchedEffect
+        while (true) {
+            delay(1_000)
+            demoController.tickCountdown()
+            if (demoController.secondsUntilReset == 0L) {
+                // The backend scheduler resets around the same moment;
+                // re-read the new window a little later.
+                delay(DEMO_RESET_REFRESH_DELAY_MS)
+                demoController.refreshStatus()
+            }
+        }
+    }
+}
+
+@Composable
+private fun DemoRoleSwitchHost(
+    demoController: DemoModeController,
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    onSwitched: () -> Unit,
+) {
+    if (!visible || !demoController.isDemoMode) return
+    val scope = rememberCoroutineScope()
+    val roleOptions =
+        demoController.status?.roles?.takeIf { it.isNotEmpty() }
+            ?: demoController.roles.map { DemoRole(it) }
+    DemoRoleSwitchDialog(
+        roles = roleOptions,
+        currentRole = demoController.currentRole,
+        isSwitching = demoController.isSwitchingRole,
+        errorMessage = demoController.errorMessage,
+        onSelectRole = { role ->
+            scope.launch {
+                if (demoController.loginAs(role)) onSwitched()
+            }
+        },
+        onDismiss = onDismiss,
+    )
 }

@@ -404,6 +404,19 @@ export const payment = pgTable(
   ],
 );
 
+/**
+ * Scheduling metadata for ephemeral demo mode. The table exists in every
+ * deployment but is only read or written when DEMO_MODE is enabled.
+ */
+export const demoState = pgTable('DemoState', {
+  id: text().primaryKey().notNull(),
+  lastResetAt: timestamp({ precision: 3, mode: 'string' }).notNull(),
+  nextResetAt: timestamp({ precision: 3, mode: 'string' }).notNull(),
+  seedVersion: integer().notNull(),
+  resetCount: integer().default(0).notNull(),
+  updatedAt: timestamp({ precision: 3, mode: 'string' }).notNull(),
+});
+
 export const paymentAllocation = pgTable(
   'PaymentAllocation',
   {

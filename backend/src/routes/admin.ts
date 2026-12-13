@@ -15,6 +15,7 @@ import {
 } from '../services/lab-scope.js';
 import { logAudit } from '../utils/audit.js';
 import { sanitizeString } from '../utils/validation.js';
+import { isDemoMode, isDemoSeededUser } from '../demo/config.js';
 
 interface AuditLogQueryParams {
   limit?: string;
@@ -295,6 +296,18 @@ async function handleUpdateUser(
     const validationError = validateUpdateUserBody(body);
     if (validationError) {
       return reply.code(400).send({ error: validationError });
+    }
+
+    // Demo identities are managed by demo mode. Resetting restores them, but a
+    // visitor must not be able to strip a role and break the role-switch flow
+    // for everyone until the next reset.
+    if (
+      isDemoMode() &&
+      isDemoSeededUser(existing) &&
+      body.role !== undefined &&
+      body.role !== existing.role
+    ) {
+      return reply.code(400).send({ error: 'demo account roles cannot be changed' });
     }
 
     const oldLabs = await getAssignedLabsByUserIds([userId]);

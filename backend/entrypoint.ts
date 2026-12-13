@@ -1,5 +1,6 @@
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { isDemoMode } from './src/demo/config.js';
 
 const UPLOADS = '/app/uploads/images';
 const PRIVATE_PROOFS = '/app/private-uploads/payments';
@@ -37,7 +38,14 @@ async function run(label: string, args: string[]): Promise<void> {
 await run('migrations', ['run', 'src/index.ts']);
 
 const skipSeed = ['1', 'true', 'yes'].includes((process.env.SKIP_SEED ?? '').toLowerCase());
-if (!skipSeed) await run('seed', ['run', 'scripts/seed.ts']);
+if (!skipSeed) {
+  if (isDemoMode()) {
+    // Ensure-only: restarting the container must not wipe an in-progress demo.
+    await run('demo seed', ['run', 'scripts/demo-seed.ts']);
+  } else {
+    await run('seed', ['run', 'scripts/seed.ts']);
+  }
+}
 
 const server = Bun.spawn(['bun', 'run', 'src/server.ts'], {
   stdio: ['inherit', 'inherit', 'inherit'],

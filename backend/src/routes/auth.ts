@@ -16,6 +16,7 @@ import {
   type IiitnrDerivedProfile,
 } from '../utils/iiitnr-email.js';
 import { notifyRoleReviewRequest } from '../services/role-verification.js';
+import { isDemoMode, isDemoSeededUser } from '../demo/config.js';
 
 const SELF_ASSIGNABLE_ROLES = [UserRole.STUDENT, UserRole.FACULTY, UserRole.LA] as const;
 import { clearSessionCookie, setSessionCookie } from '../utils/session-cookie.js';
@@ -532,6 +533,13 @@ async function handleLogin(
     return reply.code(401).send({ error: 'invalid credentials' });
   }
 
+  // Demo accounts have a public password, so they must never authenticate
+  // outside demo mode, e.g. on a database that was demo-seeded earlier.
+  if (!isDemoMode() && isDemoSeededUser(found)) {
+    recordLoginFailure(throttleKey);
+    return reply.code(401).send({ error: 'invalid credentials' });
+  }
+
   if (!found.passwordHash || found.googleId) {
     return reply.code(401).send({ error: 'this account uses Google Sign-In' });
   }
@@ -600,7 +608,12 @@ async function handleCreateSession(
   }
 
   if (found.role === UserRole.PENDING) {
-    return reply.code(403).send({ error: 'forbidden: pending user must be verified' });
+    // Demo mode deliberately exposes a PENDING identity. Let the web client
+    // restore that demo session, but keep the normal pending block everywhere
+    // else so real accounts still need approval.
+    if (!isDemoMode() || !isDemoSeededUser(found)) {
+      return reply.code(403).send({ error: 'forbidden: pending user must be verified' });
+    }
   }
 
   const token = app.jwt.sign({ sub: found.id, role: found.role });

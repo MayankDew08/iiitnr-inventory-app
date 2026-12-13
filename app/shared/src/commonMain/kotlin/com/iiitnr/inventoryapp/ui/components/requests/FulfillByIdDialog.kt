@@ -35,6 +35,8 @@ fun FulfillByIdDialog(
     onScanClick: (() -> Unit)? = null,
     dialogTitle: String = "Fulfill Request",
     confirmButtonLabel: String = "Find Request",
+    demoRequestId: String? = null,
+    onUseDemoRequest: ((String) -> Unit)? = null,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -98,6 +100,26 @@ fun FulfillByIdDialog(
                             onGo = { onConfirm() },
                         ),
                 )
+
+                if (demoRequestId != null) {
+                    // Web and desktop browsers cannot scan a QR code, so the
+                    // seeded request is one click away from the manual field.
+                    TextButton(
+                        onClick = {
+                            onRequestIdChange(demoRequestId)
+                            onUseDemoRequest?.invoke(demoRequestId)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Use demo request")
+                    }
+                    Text(
+                        text =
+                            "Fills the seeded approved request in the Lab Assistant's IoT Lab and opens it for review.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         },
         confirmButton = {

@@ -15,9 +15,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.School
@@ -37,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,12 +53,17 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.iiitnr.inventoryapp.data.BuildFlags
+import com.iiitnr.inventoryapp.data.demo.DemoModeController
 import com.iiitnr.inventoryapp.data.models.ComponentLocation
+import com.iiitnr.inventoryapp.data.models.DemoRole
 import com.iiitnr.inventoryapp.data.models.UserRole
 import com.iiitnr.inventoryapp.ui.components.common.handCursor
+import com.iiitnr.inventoryapp.ui.components.demo.DemoLoginPanel
 import com.iiitnr.inventoryapp.ui.theme.RoleFaculty
 import com.iiitnr.inventoryapp.ui.theme.RoleLA
 import com.iiitnr.inventoryapp.ui.theme.RoleStudent
+import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
@@ -64,10 +72,12 @@ fun LoginScreen(
     onNavigateToRegister: () -> Unit,
     onGoogleSignInClick: ((String?) -> Unit) -> Unit = {},
     viewModel: AuthViewModel = koinViewModel(),
+    demoController: DemoModeController = koinInject(),
 ) {
     val isLoading = viewModel.isLoading
     val errorMessage = viewModel.errorMessage
     val passwordFocusRequester = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
     var showLabPicker by remember { mutableStateOf(false) }
     var selectedLab by remember { mutableStateOf<ComponentLocation?>(null) }
 
@@ -98,6 +108,7 @@ fun LoginScreen(
             Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -111,7 +122,12 @@ fun LoginScreen(
             color = MaterialTheme.colorScheme.onBackground,
         )
         Text(
-            text = "Choose how you'd like to sign in",
+            text =
+                if (demoController.isDemoMode) {
+                    "Try the shared demo sandbox"
+                } else {
+                    "Choose how you'd like to sign in"
+                },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp),
@@ -126,54 +142,73 @@ fun LoginScreen(
         } else {
             val cardModifier = Modifier.widthIn(max = 400.dp).fillMaxWidth()
 
-            RoleCard(
-                title = "Student",
-                subtitle = "Browse and request items",
-                icon = Icons.Default.School,
-                iconBg = RoleStudent.copy(alpha = 0.15f),
-                iconTint = RoleStudent,
-                onClick = {
-                    onGoogleSignInClick { idToken ->
-                        if (idToken != null) {
-                            viewModel.googleSignIn(idToken, UserRole.STUDENT, onLoginSuccess)
+            if (demoController.isDemoMode) {
+                val demoRoles =
+                    demoController.status?.roles?.takeIf { it.isNotEmpty() }
+                        ?: demoController.roles.map { DemoRole(it) }
+                DemoLoginPanel(
+                    roles = demoRoles,
+                    isSwitching = demoController.isSwitchingRole,
+                    errorMessage = demoController.errorMessage,
+                    onSelectRole = { role ->
+                        scope.launch {
+                            if (demoController.loginAs(role)) {
+                                onLoginSuccess()
+                            }
                         }
-                    }
-                },
-                modifier = cardModifier,
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            RoleCard(
-                title = "Faculty",
-                subtitle = "Approve and renew requests",
-                icon = Icons.Default.Work,
-                iconBg = RoleFaculty.copy(alpha = 0.15f),
-                iconTint = RoleFaculty,
-                onClick = {
-                    onGoogleSignInClick { idToken ->
-                        if (idToken != null) {
-                            viewModel.googleSignIn(idToken, UserRole.FACULTY, onLoginSuccess)
+                    },
+                    modifier = cardModifier,
+                )
+            } else {
+                RoleCard(
+                    title = "Student",
+                    subtitle = "Browse and request items",
+                    icon = Icons.Default.School,
+                    iconBg = RoleStudent.copy(alpha = 0.15f),
+                    iconTint = RoleStudent,
+                    onClick = {
+                        onGoogleSignInClick { idToken ->
+                            if (idToken != null) {
+                                viewModel.googleSignIn(idToken, UserRole.STUDENT, onLoginSuccess)
+                            }
                         }
-                    }
-                },
-                modifier = cardModifier,
-            )
+                    },
+                    modifier = cardModifier,
+                )
 
-            Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-            RoleCard(
-                title = "Lab assistant",
-                subtitle = "Issue, return and manage inventory",
-                icon = Icons.Default.Build,
-                iconBg = RoleLA.copy(alpha = 0.15f),
-                iconTint = RoleLA,
-                onClick = {
-                    selectedLab = null
-                    showLabPicker = true
-                },
-                modifier = cardModifier,
-            )
+                RoleCard(
+                    title = "Faculty",
+                    subtitle = "Approve and renew requests",
+                    icon = Icons.Default.Work,
+                    iconBg = RoleFaculty.copy(alpha = 0.15f),
+                    iconTint = RoleFaculty,
+                    onClick = {
+                        onGoogleSignInClick { idToken ->
+                            if (idToken != null) {
+                                viewModel.googleSignIn(idToken, UserRole.FACULTY, onLoginSuccess)
+                            }
+                        }
+                    },
+                    modifier = cardModifier,
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                RoleCard(
+                    title = "Lab assistant",
+                    subtitle = "Issue, return and manage inventory",
+                    icon = Icons.Default.Build,
+                    iconBg = RoleLA.copy(alpha = 0.15f),
+                    iconTint = RoleLA,
+                    onClick = {
+                        selectedLab = null
+                        showLabPicker = true
+                    },
+                    modifier = cardModifier,
+                )
+            }
 
             if (BuildFlags.IS_DEBUG) {
                 // Same 400.dp cap as the role cards above, so the debug form does

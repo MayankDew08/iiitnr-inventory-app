@@ -2,6 +2,7 @@ package com.iiitnr.inventoryapp.di
 
 import com.iiitnr.inventoryapp.data.ChangelogRepository
 import com.iiitnr.inventoryapp.data.api.ApiClient
+import com.iiitnr.inventoryapp.data.demo.DemoModeController
 import com.iiitnr.inventoryapp.data.notifications.NotificationStreamService
 import com.iiitnr.inventoryapp.data.storage.WhatsNewSettings
 import com.iiitnr.inventoryapp.data.storage.createWebKeyValueStore
@@ -29,6 +30,8 @@ val apiModule =
     module {
         single { ApiClient.client }
         single { ApiClient.authApiService }
+        single { ApiClient.demoApiService }
+        single { DemoModeController(get(), get(), get()) }
         single { ApiClient.componentApiService }
         single { ApiClient.requestApiService }
         single { ApiClient.notificationApiService }

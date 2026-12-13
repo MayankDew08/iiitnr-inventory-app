@@ -1,14 +1,20 @@
 import nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
+import { isDemoMode } from '../demo/config.js';
 
 let transporter: Transporter | null = null;
+let demoSuppressionLogged = false;
 
 /**
  * Sending mail is opt-in. The sweeps run wherever the backend runs — including
  * a developer machine with a production-grade mailbox configured — so without
  * an explicit switch they would mail real people.
+ *
+ * Demo mode always suppresses mail, even if a copied production `.env` still
+ * has MAIL_ENABLED=true.
  */
 export function isMailEnabled(): boolean {
+  if (isDemoMode()) return false;
   return (process.env.MAIL_ENABLED ?? '').trim().toLowerCase() === 'true';
 }
 
@@ -71,6 +77,10 @@ export function resetMailTransporter(): void {
 
 export async function sendMail(to: string, subject: string, text: string): Promise<boolean> {
   if (!isMailEnabled()) {
+    if (isDemoMode() && !demoSuppressionLogged) {
+      demoSuppressionLogged = true;
+      console.log('[demo] outgoing mail is suppressed for the whole demo session');
+    }
     return false;
   }
 

@@ -112,6 +112,14 @@ erDiagram
         text metadata
         text sentAt
     }
+    DemoState {
+        text id PK
+        text lastResetAt
+        text nextResetAt
+        integer seedVersion
+        integer resetCount
+        text updatedAt
+    }
     User ||--o{ user_lab : "assigned_to"
     User ||--o{ Request : "supervises"
     User ||--o{ Request : "submits"
@@ -135,3 +143,6 @@ erDiagram
   email is sent exactly once per request.
 - `Notification` rows are the in-app notification feed; `read` drives the unread
   badge in the client.
+- `DemoState` holds the ephemeral demo-mode reset schedule (`nextResetAt`,
+  `seedVersion`, `resetCount`); it is only read or written when `DEMO_MODE`
+  is enabled. See [demo-mode.md](demo-mode.md).

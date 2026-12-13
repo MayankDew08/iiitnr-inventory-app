@@ -23,6 +23,9 @@ import { validatePaymentConfigEnv } from './services/PaymentService.js';
 import { notifyRequestsUpdated } from './utils/events.js';
 import { DomainError, ForbiddenError } from './utils/errors.js';
 import { AUTH_TOKEN_TTL_SECONDS, SESSION_COOKIE_NAME } from './utils/session-cookie.js';
+import { isDemoMode, isDemoSeededUser } from './demo/config.js';
+import { ensureDemoData } from './demo/reset.js';
+import { startDemoResetScheduler } from './demo/scheduler.js';
 
 interface AppEnvironment {
   isTest: boolean;
@@ -373,6 +376,11 @@ async function registerPlugins(app: FastifyInstance, env: AppEnvironment) {
     secret: getJwtSecret(),
     sign: { expiresIn: AUTH_TOKEN_TTL_SECONDS },
     cookie: { cookieName: SESSION_COOKIE_NAME, signed: false },
+    // Defense in depth: tokens minted for demo identities stop working the
+    // moment DEMO_MODE is off, even on a database that was once demo-seeded.
+    trusted: (_request, decoded) =>
+      isDemoMode() ||
+      !isDemoSeededUser({ id: typeof decoded.sub === 'string' ? decoded.sub : null }),
     messages: {
       noAuthorizationInCookieMessage: 'No Authorization was found in request.headers or cookies',
     },
@@ -434,9 +442,23 @@ function setupHooks(app: FastifyInstance, env: AppEnvironment) {
   let stopRenewalReminderSweep: (() => void) | undefined;
   let stopRenewalChaseSweep: (() => void) | undefined;
   let stopLateFeeSweep: (() => void) | undefined;
+  let stopDemoResetScheduler: (() => void) | undefined;
   if (!env.isTest) {
-    app.addHook('onReady', (done) => {
-      if (isMailEnabled()) {
+    app.addHook('onReady', async () => {
+      if (isDemoMode()) {
+        const state = await ensureDemoData();
+        if (state) {
+          app.log.warn(
+            { nextResetAt: state.nextResetAt, seedVersion: state.seedVersion },
+            'DEMO MODE is enabled: data will be truncated and reseeded on a schedule',
+          );
+          stopDemoResetScheduler = startDemoResetScheduler(app.log, state);
+        }
+      }
+
+      if (isDemoMode()) {
+        app.log.info('Demo mode: outgoing mail is suppressed');
+      } else if (isMailEnabled()) {
         app.log.info('Outgoing mail is enabled (MAIL_ENABLED=true)');
       } else {
         app.log.info('Outgoing mail is disabled');
@@ -460,11 +482,11 @@ function setupHooks(app: FastifyInstance, env: AppEnvironment) {
       stopLateFeeSweep = startLateFeeSweep((err) =>
         app.log.error({ err }, 'Late fee sweep failed'),
       );
-      done();
     });
   }
 
   app.addHook('onClose', async () => {
+    stopDemoResetScheduler?.();
     stopRequestExpirySweep?.();
     stopRenewalReminderSweep?.();
     stopRenewalChaseSweep?.();

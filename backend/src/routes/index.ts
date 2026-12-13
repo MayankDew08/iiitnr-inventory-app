@@ -6,6 +6,8 @@ import notificationsRoutes from './notifications.js';
 import adminRoutes from './admin.js';
 import imagesRoutes from './images.js';
 import paymentsRoutes from './payments.js';
+import demoRoutes from './demo.js';
+import { isDemoMode } from '../demo/config.js';
 
 const routes: FastifyPluginAsync = async (app) => {
   await app.register(authRoutes, { prefix: '/auth' });
@@ -15,6 +17,9 @@ const routes: FastifyPluginAsync = async (app) => {
   await app.register(adminRoutes, { prefix: '/admin' });
   await app.register(imagesRoutes, { prefix: '/components' });
   await app.register(paymentsRoutes, { prefix: '/payments' });
+  if (isDemoMode()) {
+    await app.register(demoRoutes, { prefix: '/demo' });
+  }
 };
 
 export default routes;

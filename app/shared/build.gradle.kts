@@ -16,6 +16,9 @@ val generatedVersionDir = layout.buildDirectory.dir("generated/source/appVersion
 
 val isDebugBuild = (project.findProperty("appDebug") as String?)?.toBoolean() ?: false
 val devPort = (project.findProperty("devPort") as String?) ?: "4000"
+// Explicit API base URL, e.g. to point a locally served WasmJs build at a
+// hosted demo backend. Empty keeps the normal debug/production behaviour.
+val apiBaseUrl = (project.findProperty("apiBaseUrl") as String?)?.trim()?.trimEnd('/') ?: ""
 val generatedBuildFlagsDir =
     layout.buildDirectory.dir("generated/source/buildFlags/commonMain/kotlin")
 val changelogFile = rootProject.layout.projectDirectory.file("../CHANGELOG.md")
@@ -27,10 +30,12 @@ val generateBuildFlagsKt =
         group = "build"
         val debug = isDebugBuild
         val port = devPort
+        val apiBase = apiBaseUrl
         val outputDir = generatedBuildFlagsDir.get().asFile
 
         inputs.property("isDebug", debug)
         inputs.property("devPort", port)
+        inputs.property("apiBaseUrl", apiBase)
         outputs.dir(outputDir)
 
         doLast {
@@ -44,6 +49,7 @@ val generateBuildFlagsKt =
                 internal object BuildFlags {
                     const val IS_DEBUG = $debug
                     const val DEV_PORT = "$port"
+                    const val API_BASE_URL = "$apiBase"
                 }
                 """.trimIndent() + "\n",
             )

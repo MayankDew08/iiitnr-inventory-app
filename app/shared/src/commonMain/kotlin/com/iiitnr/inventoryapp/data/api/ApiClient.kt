@@ -26,7 +26,10 @@ internal const val LOCAL_DEV_BASE_URL = "http://localhost:${BuildFlags.DEV_PORT}
 expect fun devBaseUrl(): String
 
 object ApiClient {
-    private val BASE_URL: String = if (BuildFlags.IS_DEBUG) devBaseUrl() else PRODUCTION_BASE_URL
+    private val BASE_URL: String =
+        BuildFlags.API_BASE_URL.ifBlank {
+            if (BuildFlags.IS_DEBUG) devBaseUrl() else PRODUCTION_BASE_URL
+        }
 
     private const val PRODUCTION_BASE_URL = "https://inventory.iiitnr.ac.in/api"
 
@@ -104,6 +107,7 @@ object ApiClient {
     private fun String?.isEventStream(): Boolean = this?.contains("text/event-stream", ignoreCase = true) == true
 
     val authApiService: AuthApiService = AuthApiService(client, BASE_URL)
+    val demoApiService: DemoApiService = DemoApiService(client, BASE_URL)
     val componentApiService: ComponentApiService = ComponentApiService(client, BASE_URL)
     val requestApiService: RequestApiService = RequestApiService(client, BASE_URL)
     val notificationApiService: NotificationApiService = NotificationApiService(client, BASE_URL)

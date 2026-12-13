@@ -1,0 +1,67 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: localhost/iiitnr-inventory-demo:latest
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      # Demo mode is opt-in and must only ever see this disposable database.
+      DEMO_MODE: 'true'
+      DEMO_RESET_INTERVAL_HOURS: ${DEMO_RESET_INTERVAL_HOURS:-12}
+      DEMO_RESET_TOKEN: ${DEMO_RESET_TOKEN:-}
+      DATABASE_URL: postgres://${DEMO_DB_USER:-demo}:${DEMO_DB_PASSWORD:?set DEMO_DB_PASSWORD}@db:5432/${DEMO_DB_NAME:-iiitnr_inventory_demo}
+      JWT_SECRET: ${DEMO_JWT_SECRET:?set DEMO_JWT_SECRET}
+      # The dev web server runs on :8080 by default. Add the origin that serves
+      # a static demo bundle here if it is different.
+      ALLOWED_ORIGINS: ${DEMO_ALLOWED_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
+      MAIL_ENABLED: 'false'
+    ports:
+      - '${DEMO_BACKEND_PORT:-4001}:4000'
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - /usr/local/bin/bun
+        - -e
+        - "fetch('http://127.0.0.1:4000/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    stop_grace_period: 15s
+    volumes:
+      - demo_uploads:/app/uploads
+      - demo_private_uploads:/app/private-uploads
+    networks:
+      - demo
+
+  db:
+    image: docker.io/postgres:19.0-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DEMO_DB_USER:-demo}
+      POSTGRES_PASSWORD: ${DEMO_DB_PASSWORD:?set DEMO_DB_PASSWORD}
+      POSTGRES_DB: ${DEMO_DB_NAME:-iiitnr_inventory_demo}
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - demo_db_data:/var/lib/postgresql
+    networks:
+      - demo
+
+volumes:
+  demo_db_data:
+  demo_uploads:
+  demo_private_uploads:
+
+networks:
+  demo:
+    driver: bridge

@@ -150,6 +150,16 @@ check-schema:
 web port="4000":
     cd {{app}} && {{gradle}} :web:wasmJsBrowserDevelopmentRun -PappDebug=true -PdevPort={{port}}
 
+# Run the web dev build against any API, e.g. a hosted demo backend
+[group('dev')]
+web-api apiBaseUrl:
+    cd {{app}} && {{gradle}} :web:wasmJsBrowserDevelopmentRun -PapiBaseUrl={{apiBaseUrl}}
+
+# Build a static web bundle that talks to any API, e.g. a hosted demo backend
+[group('test')]
+web-api-build apiBaseUrl:
+    cd {{app}} && {{gradle}} :web:wasmJsBrowserDistribution -Pkotlin.native.ignoreDisabledTargets=true -PapiBaseUrl={{apiBaseUrl}}
+
 # Run the desktop app against the dev backend; optional host port (just desk 4005)
 [unix]
 desk port="4000":

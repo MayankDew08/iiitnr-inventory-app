@@ -5,6 +5,7 @@ import { getTableConfig } from 'drizzle-orm/pg-core';
 import {
   auditLog,
   component,
+  demoState,
   notification,
   request,
   requestEmail,
@@ -39,6 +40,7 @@ const TABLES = [
   auditLog,
   notification,
   requestEmail,
+  demoState,
 ];
 
 type Column = ReturnType<typeof getTableConfig>['columns'][number];
@@ -191,6 +193,9 @@ ${buildDiagram()}
   email is sent exactly once per request.
 - \`Notification\` rows are the in-app notification feed; \`read\` drives the unread
   badge in the client.
+- \`DemoState\` holds the ephemeral demo-mode reset schedule (\`nextResetAt\`,
+  \`seedVersion\`, \`resetCount\`); it is only read or written when \`DEMO_MODE\`
+  is enabled. See [demo-mode.md](demo-mode.md).
 `;
 }
 

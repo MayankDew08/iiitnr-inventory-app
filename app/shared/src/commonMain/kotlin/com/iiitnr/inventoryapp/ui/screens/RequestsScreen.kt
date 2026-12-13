@@ -77,6 +77,7 @@ fun RequestsScreen(
     onNavigateBack: () -> Unit,
     onNavigateToNotifications: () -> Unit = {},
     onExportCsv: ((String) -> Boolean)? = null,
+    demoRequestId: String? = null,
     viewModel: RequestsViewModel = koinViewModel(),
     notificationsViewModel: NotificationsViewModel = koinViewModel(),
 ) {
@@ -248,6 +249,8 @@ fun RequestsScreen(
                     dialogState.showRequestIdDialog = false
                     dialogState.requestIdInput = ""
                 },
+                demoRequestId = demoRequestId,
+                onUseDemoRequest = demoRequestId?.let { id -> { openScannedRequest(id) } },
                 onScanClick =
                     if (isAdminOrLA && isQrScanAvailable()) {
                         { dialogState.showQrScanner = true }
@@ -385,6 +388,8 @@ private fun RequestsDialogs(
     onConfirmRequestId: () -> Unit,
     onDismissRequestId: () -> Unit,
     onScanClick: (() -> Unit)?,
+    demoRequestId: String? = null,
+    onUseDemoRequest: ((String) -> Unit)? = null,
     // Partial issue/return dialogs
     onIssueItemQtyChange: (String, Int) -> Unit,
     onConfirmPartialIssue: () -> Unit,
@@ -489,6 +494,8 @@ private fun RequestsDialogs(
             onConfirm = onConfirmRequestId,
             onDismiss = onDismissRequestId,
             onScanClick = onScanClick,
+            demoRequestId = demoRequestId,
+            onUseDemoRequest = onUseDemoRequest,
         )
     }
 
