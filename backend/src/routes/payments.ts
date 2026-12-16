@@ -5,6 +5,7 @@ import { join, resolve as pathResolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isAdminOrLA, requireAdminOrLA, requireAuth } from '../middleware/auth.js';
 import {
+  canActorAccessPayment,
   cancelPayment,
   createPaymentIntent,
   getPaymentById,
@@ -232,6 +233,14 @@ async function handleProof(req: FastifyRequest, reply: FastifyReply) {
   if (record.userId !== sub && !isAdminOrLA(role)) {
     return reply.code(403).send({ error: 'forbidden' });
   }
+  if (record.userId !== sub) {
+    const actorId = typeof sub === 'string' ? sub : '';
+    if (!actorId || !(await canActorAccessPayment(actorId, record.id))) {
+      // Same 404 as a lab-scoped request outside an LA's labs: do not reveal
+      // that a payment in another lab exists.
+      return reply.code(404).send({ error: 'payment not found' });
+    }
+  }
   if (!record.proofFileName) {
     return reply.code(404).send({ error: 'proof not found' });
   }
@@ -253,8 +262,8 @@ async function handleProof(req: FastifyRequest, reply: FastifyReply) {
 
 const paymentsRoutes: FastifyPluginCallback = (app, _opts, done) => {
   // Static admin paths are registered before the /:id detail path.
-  app.get('/admin/pending', { preHandler: requireAdminOrLA }, async (_req, reply) => {
-    const payments = await listPendingForAdmin();
+  app.get('/admin/pending', { preHandler: requireAdminOrLA }, async (req, reply) => {
+    const payments = await listPendingForAdmin(getCurrentUserId(req));
     return reply.send({ payments });
   });
 
@@ -263,7 +272,7 @@ const paymentsRoutes: FastifyPluginCallback = (app, _opts, done) => {
     if (!id) {
       return reply.code(400).send({ error: 'payment id is required' });
     }
-    const detail = await getPaymentForAdmin(id);
+    const detail = await getPaymentForAdmin(id, getCurrentUserId(req));
     return reply.send({ ...detail, payment: toPaymentDto(detail.payment) });
   });
 

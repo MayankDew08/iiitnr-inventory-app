@@ -68,6 +68,13 @@ stateDiagram-v2
   requests in the labs assigned to them; other labs' requests return 404.
   Faculty and students are not lab-scoped.
 
+- **Payment verification scope** — an LA's pending queue lists only payments
+  whose allocated fines all belong to their assigned labs, and the payment
+  admin endpoints plus proof access return 404 for any other lab's payment
+  (including legacy payments with no lab-scoped allocations). Admins are not
+  lab-scoped. A payment covering fines from several labs is visible only to an
+  admin or to an LA assigned to every one of those labs.
+
 - **Stock reservation** — creating a request deducts the requested quantity from
   `availableQuantity` straight away (`totalQuantity` is unchanged). The check
   and the deduction run in one transaction that locks the components

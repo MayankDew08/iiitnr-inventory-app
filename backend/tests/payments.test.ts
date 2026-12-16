@@ -19,7 +19,8 @@ import {
   requestItem,
 } from '../src/drizzle/schema.js';
 import { NotificationType } from '../src/services/NotificationService.js';
-import { createUser, deleteAllRequests, deleteUsers, UserRole } from './helpers.js';
+import type { LocationValue } from '../src/utils/enums.js';
+import { createUser, deleteAllRequests, deleteUsers, Location, UserRole } from './helpers.js';
 
 let app: Awaited<ReturnType<typeof buildApp>>;
 
@@ -30,6 +31,9 @@ let otherStudentId: string;
 let facultyId: string;
 let laToken: string;
 let laId: string;
+let adminToken: string;
+let roboLaToken: string;
+let bothLaToken: string;
 
 const createdUserIds: string[] = [];
 
@@ -67,7 +71,12 @@ async function clearPaymentsAndRequests() {
 async function seedFine(
   userId: string,
   amount: number,
-  options: { returned?: boolean; settled?: boolean; finalized?: boolean } = {},
+  options: {
+    returned?: boolean;
+    settled?: boolean;
+    finalized?: boolean;
+    lab?: LocationValue;
+  } = {},
 ) {
   const now = new Date().toISOString();
   const returnedAt = options.returned === false ? null : now;
@@ -81,6 +90,7 @@ async function seedFine(
       id: randomUUID(),
       userId,
       targetFacultyId: facultyId,
+      lab: options.lab ?? Location.IoT_Lab,
       projectTitle: `Fine ${randomUUID().slice(0, 8)}`,
       status: 'RETURNED',
       createdAt: now,
@@ -245,10 +255,14 @@ function reject(
 }
 
 /** Seeds a real intent + UTR submission so allocations are present. */
-async function seedSubmittedPayment(amounts: number[], utr = '100000000001') {
+async function seedSubmittedPayment(
+  amounts: number[],
+  utr = '100000000001',
+  lab: LocationValue = Location.IoT_Lab,
+) {
   const fines = [];
   for (const amount of amounts) {
-    fines.push(await seedFine(studentId, amount));
+    fines.push(await seedFine(studentId, amount, { lab }));
   }
   const intent = await createIntent(studentToken);
   assert.equal(intent.statusCode, 200);
@@ -295,7 +309,10 @@ async function seedSubmittedRowDirect(amount: number, utr: string, userId: strin
   return { paymentId, submittedAt: nowIso };
 }
 
-async function seedPaymentWithStatus(status: 'PENDING' | 'VERIFIED' | 'REJECTED') {
+async function seedPaymentWithStatus(
+  status: 'PENDING' | 'VERIFIED' | 'REJECTED',
+  lab: LocationValue = Location.IoT_Lab,
+) {
   const nowIso = new Date().toISOString();
   const [row] = await db
     .insert(payment)
@@ -310,7 +327,35 @@ async function seedPaymentWithStatus(status: 'PENDING' | 'VERIFIED' | 'REJECTED'
       rejectedAt: status === 'REJECTED' ? nowIso : null,
     })
     .returning();
+
+  // Attach an in-scope allocation so a lab-scoped LA reaches the status logic
+  // under test instead of being rejected by the lab-scope guard.
+  const fine = await seedFine(studentId, 0, { lab });
+  await db.insert(paymentAllocation).values({
+    id: randomUUID(),
+    paymentId: row.id,
+    requestId: fine.id,
+    amount: 0,
+    createdAt: nowIso,
+  });
   return row;
+}
+
+/** Attaches an allocation for a directly seeded payment (legacy-row tests). */
+async function attachAllocationForLab(
+  paymentId: string,
+  lab: LocationValue = Location.IoT_Lab,
+  userId: string = studentId,
+) {
+  const fine = await seedFine(userId, 0, { lab });
+  await db.insert(paymentAllocation).values({
+    id: randomUUID(),
+    paymentId,
+    requestId: fine.id,
+    amount: 0,
+    createdAt: new Date().toISOString(),
+  });
+  return fine;
 }
 
 async function seedRequestItem(requestId: string, componentName: string, quantity: number) {
@@ -384,7 +429,41 @@ beforeAll(async () => {
   laId = la.id;
   laToken = app.jwt.sign({ sub: la.id, role: la.role }, { expiresIn: '1h' });
 
-  createdUserIds.push(student.id, otherStudent.id, faculty.id, la.id);
+  const admin = await createUser({
+    email: `pay_admin_${suffix}@example.com`,
+    passwordHash,
+    name: 'Pay Admin',
+    role: UserRole.ADMIN,
+  });
+  adminToken = app.jwt.sign({ sub: admin.id, role: admin.role }, { expiresIn: '1h' });
+
+  const roboLa = await createUser({
+    email: `pay_robo_la_${suffix}@example.com`,
+    passwordHash,
+    name: 'Robo Lab Assistant',
+    role: UserRole.LA,
+    labs: [Location.Robo_Lab],
+  });
+  roboLaToken = app.jwt.sign({ sub: roboLa.id, role: roboLa.role }, { expiresIn: '1h' });
+
+  const bothLa = await createUser({
+    email: `pay_both_la_${suffix}@example.com`,
+    passwordHash,
+    name: 'Both Labs Assistant',
+    role: UserRole.LA,
+    labs: [Location.IoT_Lab, Location.Robo_Lab],
+  });
+  bothLaToken = app.jwt.sign({ sub: bothLa.id, role: bothLa.role }, { expiresIn: '1h' });
+
+  createdUserIds.push(
+    student.id,
+    otherStudent.id,
+    faculty.id,
+    la.id,
+    admin.id,
+    roboLa.id,
+    bothLa.id,
+  );
 });
 
 afterEach(() => {
@@ -1296,6 +1375,8 @@ describe('GET /payments/admin/pending', () => {
     // PENDING/SUBMITTED payment per student.
     const first = await seedSubmittedRowDirect(10, '100000000201');
     const second = await seedSubmittedRowDirect(20, '100000000202', otherStudentId);
+    await attachAllocationForLab(first.paymentId, Location.IoT_Lab, studentId);
+    await attachAllocationForLab(second.paymentId, Location.IoT_Lab, otherStudentId);
 
     const now = Date.parse(first.submittedAt);
     await db
@@ -1349,6 +1430,7 @@ describe('GET /payments/admin/pending', () => {
 
   test('summaries carry the payment method (UPI vs CASH)', async () => {
     const upi = await seedSubmittedRowDirect(10, '100000000211');
+    await attachAllocationForLab(upi.paymentId, Location.IoT_Lab, studentId);
     await seedFine(otherStudentId, 20);
     const intent = await createIntent(otherStudentToken);
     assert.equal(intent.statusCode, 200);
@@ -1845,5 +1927,118 @@ describe('rejecting cash payments', () => {
       assert.equal(response.json().payment.status, 'REJECTED');
       assert.equal((await getPaymentRow(paymentId))?.rejectionReasonCode, reasonCode);
     }
+  });
+});
+
+function getProof(token: string, paymentId: string) {
+  return app.inject({
+    method: 'GET',
+    url: `/payments/${paymentId}/proof`,
+    headers: { authorization: `Bearer ${token}` },
+  });
+}
+
+describe('payment lab scope for lab assistants', () => {
+  test("an LA does not see another lab's pending payment; an admin does", async () => {
+    const { paymentId } = await seedSubmittedPayment([20], '100000000221', Location.Robo_Lab);
+
+    const laResponse = await getAdminPending(laToken);
+    assert.equal(laResponse.statusCode, 200);
+    assert.deepEqual(
+      laResponse.json().payments.map((row: { id: string }) => row.id),
+      [],
+    );
+
+    const adminResponse = await getAdminPending(adminToken);
+    assert.equal(adminResponse.statusCode, 200);
+    assert.deepEqual(
+      adminResponse.json().payments.map((row: { id: string }) => row.id),
+      [paymentId],
+    );
+  });
+
+  test('an LA from another lab gets 404 for detail, proof, verify and reject', async () => {
+    const { paymentId, fines } = await seedSubmittedPayment(
+      [20],
+      '100000000222',
+      Location.Robo_Lab,
+    );
+
+    const detail = await getAdminDetail(laToken, paymentId);
+    assert.equal(detail.statusCode, 404);
+
+    const proof = await getProof(laToken, paymentId);
+    assert.equal(proof.statusCode, 404);
+
+    const verifyResponse = await verify(laToken, paymentId);
+    assert.equal(verifyResponse.statusCode, 404);
+    assert.equal((await getPaymentRow(paymentId))?.status, 'SUBMITTED');
+    assert.equal((await getRequestRow(fines[0].id))?.fineSettledAt, null);
+
+    const rejectResponse = await reject(laToken, paymentId, { reasonCode: 'OTHER' });
+    assert.equal(rejectResponse.statusCode, 404);
+    assert.equal((await getPaymentRow(paymentId))?.status, 'SUBMITTED');
+
+    // Admin and the student owner keep their access.
+    assert.equal((await getAdminDetail(adminToken, paymentId)).statusCode, 200);
+    assert.equal((await getProof(adminToken, paymentId)).statusCode, 200);
+    assert.equal((await getProof(studentToken, paymentId)).statusCode, 200);
+  });
+
+  test('an LA from the matching lab can still see, open and verify', async () => {
+    const { paymentId } = await seedSubmittedPayment([20], '100000000223', Location.Robo_Lab);
+
+    const pending = await getAdminPending(roboLaToken);
+    assert.equal(pending.statusCode, 200);
+    assert.deepEqual(
+      pending.json().payments.map((row: { id: string }) => row.id),
+      [paymentId],
+    );
+    assert.equal((await getAdminDetail(roboLaToken, paymentId)).statusCode, 200);
+    assert.equal((await getProof(roboLaToken, paymentId)).statusCode, 200);
+    assert.equal((await verify(roboLaToken, paymentId)).statusCode, 200);
+  });
+
+  test('a payment spanning two labs is hidden from single-lab LAs but both-lab LA can verify', async () => {
+    await seedFine(studentId, 10, { lab: Location.IoT_Lab });
+    await seedFine(studentId, 20, { lab: Location.Robo_Lab });
+    const intent = await createIntent(studentToken);
+    assert.equal(intent.statusCode, 200);
+    const paymentId = intent.json().payment.id as string;
+    const submitted = await submit(studentToken, paymentId, [
+      { name: 'utr', value: '100000000231' },
+      proofPart(),
+    ]);
+    assert.equal(submitted.statusCode, 200);
+
+    for (const token of [laToken, roboLaToken]) {
+      assert.equal((await getAdminDetail(token, paymentId)).statusCode, 404);
+      assert.equal((await verify(token, paymentId)).statusCode, 404);
+      assert.equal((await reject(token, paymentId, { reasonCode: 'OTHER' })).statusCode, 404);
+    }
+    assert.equal((await getPaymentRow(paymentId))?.status, 'SUBMITTED');
+
+    assert.equal((await getAdminDetail(bothLaToken, paymentId)).statusCode, 200);
+    const verified = await verify(bothLaToken, paymentId);
+    assert.equal(verified.statusCode, 200);
+  });
+
+  test('a legacy payment with no allocations is hidden from LAs but visible to admins', async () => {
+    const legacy = await seedSubmittedRowDirect(10, '100000000241');
+
+    const laResponse = await getAdminPending(laToken);
+    assert.deepEqual(
+      laResponse.json().payments.map((row: { id: string }) => row.id),
+      [],
+    );
+    assert.equal((await getAdminDetail(laToken, legacy.paymentId)).statusCode, 404);
+    assert.equal((await verify(laToken, legacy.paymentId)).statusCode, 404);
+
+    const adminResponse = await getAdminPending(adminToken);
+    assert.deepEqual(
+      adminResponse.json().payments.map((row: { id: string }) => row.id),
+      [legacy.paymentId],
+    );
+    assert.equal((await getAdminDetail(adminToken, legacy.paymentId)).statusCode, 200);
   });
 });

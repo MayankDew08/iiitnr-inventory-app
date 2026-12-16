@@ -3,8 +3,13 @@ import { db } from '../drizzle/db.js';
 import { payment, paymentAllocation, request, user } from '../drizzle/schema.js';
 import { logAudit } from '../utils/audit.js';
 import { AuditActionType, paymentRejectionReasonValues } from '../utils/enums.js';
-import type { PaymentMethodValue, PaymentRejectionReasonValue } from '../utils/enums.js';
+import type {
+  LocationValue,
+  PaymentMethodValue,
+  PaymentRejectionReasonValue,
+} from '../utils/enums.js';
 import { DomainError, ForbiddenError, NotFoundError } from '../utils/errors.js';
+import { getLabScope, isAdmin } from './lab-scope.js';
 import { createNotification, NotificationType } from './NotificationService.js';
 
 export type PaymentRecord = typeof payment.$inferSelect;
@@ -110,6 +115,66 @@ export function toPaymentDto<T extends PaymentRecord>(
     ...rest,
     proofImageUrl: proofFileName ? `/payments/${record.id}/proof` : null,
   };
+}
+
+interface PaymentActorAccess {
+  unrestricted: boolean;
+  labs: readonly LocationValue[];
+}
+
+/**
+ * Lab scope for the payments admin surface. Admins see every lab; an LA sees
+ * only payments whose allocated requests all belong to its assigned labs.
+ * Read from the database so a role/lab change applies without re-login.
+ */
+async function resolvePaymentActorAccess(actorId: string): Promise<PaymentActorAccess> {
+  if (await isAdmin(actorId)) {
+    return { unrestricted: true, labs: [] };
+  }
+  return { unrestricted: false, labs: await getLabScope(actorId) };
+}
+
+function isPaymentLabSetInActorScope(
+  access: PaymentActorAccess,
+  labs: readonly (LocationValue | null)[],
+): boolean {
+  if (access.unrestricted) return true;
+  // Fail closed for legacy payments with no allocations or an unlabelled request:
+  // a lab assistant must not act on a fine it cannot place in its own lab.
+  if (labs.length === 0) return false;
+  return labs.every((lab) => lab != null && access.labs.includes(lab));
+}
+
+async function getAllocationLabsByPaymentIds(
+  paymentIds: string[],
+): Promise<Map<string, (LocationValue | null)[]>> {
+  const result = new Map<string, (LocationValue | null)[]>();
+  if (paymentIds.length === 0) return result;
+
+  const rows = await db
+    .select({ paymentId: paymentAllocation.paymentId, lab: request.lab })
+    .from(paymentAllocation)
+    .innerJoin(request, eq(paymentAllocation.requestId, request.id))
+    .where(inArray(paymentAllocation.paymentId, paymentIds));
+
+  for (const row of rows) {
+    const labs = result.get(row.paymentId) ?? [];
+    labs.push(row.lab);
+    result.set(row.paymentId, labs);
+  }
+  return result;
+}
+
+/**
+ * True when the actor may see and act on this payment: unrestricted admins,
+ * or an LA whose assigned labs contain every allocated request's lab.
+ */
+export async function canActorAccessPayment(actorId: string, paymentId: string): Promise<boolean> {
+  const access = await resolvePaymentActorAccess(actorId);
+  if (access.unrestricted) return true;
+
+  const labsByPayment = await getAllocationLabsByPaymentIds([paymentId]);
+  return isPaymentLabSetInActorScope(access, labsByPayment.get(paymentId) ?? []);
 }
 
 /** The student's one active (PENDING/SUBMITTED) payment, if any, with its allocations. */
@@ -523,8 +588,10 @@ export async function cancelPayment(paymentId: string, userId: string): Promise<
  * queue is fair. Proof and allocations are intentionally omitted; the LA
  * loads those on the detail endpoint.
  */
-export function listPendingForAdmin(): Promise<PendingPaymentSummary[]> {
-  return db
+export async function listPendingForAdmin(actorId: string): Promise<PendingPaymentSummary[]> {
+  const access = await resolvePaymentActorAccess(actorId);
+
+  const rows = await db
     .select({
       id: payment.id,
       userId: payment.userId,
@@ -539,13 +606,29 @@ export function listPendingForAdmin(): Promise<PendingPaymentSummary[]> {
     .innerJoin(user, eq(payment.userId, user.id))
     .where(eq(payment.status, 'SUBMITTED'))
     .orderBy(asc(payment.submittedAt));
+
+  if (access.unrestricted) return rows;
+
+  const labsByPayment = await getAllocationLabsByPaymentIds(rows.map((row) => row.id));
+  return rows.filter((row) => isPaymentLabSetInActorScope(access, labsByPayment.get(row.id) ?? []));
 }
 
 /** Payment, student and allocated fines with their request items. */
-export async function getPaymentForAdmin(paymentId: string): Promise<PaymentAdminDetail> {
+export async function getPaymentForAdmin(
+  paymentId: string,
+  actorId: string,
+): Promise<PaymentAdminDetail> {
   const [row] = await db.select().from(payment).where(eq(payment.id, paymentId)).limit(1);
   if (!row) {
     throw new NotFoundError('Payment', paymentId);
+  }
+
+  const access = await resolvePaymentActorAccess(actorId);
+  if (!access.unrestricted) {
+    const labsByPayment = await getAllocationLabsByPaymentIds([paymentId]);
+    if (!isPaymentLabSetInActorScope(access, labsByPayment.get(paymentId) ?? [])) {
+      throw new NotFoundError('Payment', paymentId);
+    }
   }
 
   const [student] = await db
@@ -598,6 +681,8 @@ export async function verifyPayment(
   paymentId: string,
   adminUserId: string,
 ): Promise<PaymentRecord> {
+  const access = await resolvePaymentActorAccess(adminUserId);
+
   const updated = await db.transaction(async (tx) => {
     const [locked] = await tx
       .select()
@@ -608,6 +693,21 @@ export async function verifyPayment(
 
     if (!locked) {
       throw new NotFoundError('Payment', paymentId);
+    }
+    if (!access.unrestricted) {
+      const allocationLabs = await tx
+        .select({ lab: request.lab })
+        .from(paymentAllocation)
+        .innerJoin(request, eq(paymentAllocation.requestId, request.id))
+        .where(eq(paymentAllocation.paymentId, paymentId));
+      if (
+        !isPaymentLabSetInActorScope(
+          access,
+          allocationLabs.map((row) => row.lab),
+        )
+      ) {
+        throw new NotFoundError('Payment', paymentId);
+      }
     }
     if (locked.status !== 'SUBMITTED') {
       throw new DomainError(409, 'payment_not_submitted', 'PAYMENT_NOT_SUBMITTED');
@@ -689,6 +789,8 @@ export async function rejectPayment(
   reasonCode: PaymentRejectionReasonValue,
   notes?: string,
 ): Promise<PaymentRecord> {
+  const access = await resolvePaymentActorAccess(adminUserId);
+
   const updated = await db.transaction(async (tx) => {
     const [locked] = await tx
       .select()
@@ -699,6 +801,21 @@ export async function rejectPayment(
 
     if (!locked) {
       throw new NotFoundError('Payment', paymentId);
+    }
+    if (!access.unrestricted) {
+      const allocationLabs = await tx
+        .select({ lab: request.lab })
+        .from(paymentAllocation)
+        .innerJoin(request, eq(paymentAllocation.requestId, request.id))
+        .where(eq(paymentAllocation.paymentId, paymentId));
+      if (
+        !isPaymentLabSetInActorScope(
+          access,
+          allocationLabs.map((row) => row.lab),
+        )
+      ) {
+        throw new NotFoundError('Payment', paymentId);
+      }
     }
     if (locked.status !== 'SUBMITTED') {
       throw new DomainError(409, 'payment_not_submitted', 'PAYMENT_NOT_SUBMITTED');
