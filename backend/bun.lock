@@ -8,7 +8,7 @@
         "@fastify/cookie": "^11.1.5",
         "@fastify/cors": "11.4.3",
         "@fastify/helmet": "^13.2.0",
-        "@fastify/jwt": "10.2.9",
+        "@fastify/jwt": "10.2.10",
         "@fastify/multipart": "^10.1.9",
         "@fastify/rate-limit": "^11.3.0",
         "@fastify/static": "^11.0.0",
@@ -142,7 +142,7 @@
 
     "@fastify/deepmerge": ["@fastify/deepmerge@3.2.4", "", {}, "sha512-kc8GQq5gX9RRhw0rov3DMrN8wS8yRlxJRdDzsYwwdBV/wazuVgc/1K7CKL90tlvu3RlHan6Y0R0aE3nJtBz2eQ=="],
 
-    "@fastify/error": ["@fastify/error@4.3.0", "", {}, "sha512-mtIdc4R7HnUMOuUDQgnJkEF+Omr2p3JrSSJ44+RME/eAQ5TqdDy5MvXAjze/RyVHhJckuJKkXnMhKfPmFMKqyA=="],
+    "@fastify/error": ["@fastify/error@5.0.0", "", {}, "sha512-f4/7r4hRbG3rh8a5psj+li3JqwNMRSz4DXpEFqCXGaftdoC8pKUB1lZrg7jfyLikf29fzln41udh9IiIWZ6V7Q=="],
 
     "@fastify/fast-json-stringify-compiler": ["@fastify/fast-json-stringify-compiler@5.2.0", "", { "dependencies": { "fast-json-stringify": "^7.3.0" } }, "sha512-LPTVA0w4oPITWHAvox9NgI1rDSrjUnjxX6QN5MCb9FY+HqvDsUmgLucbj9eQakqC8lYwO7UgkDPHEQLJNl9vtg=="],
 
@@ -150,7 +150,7 @@
 
     "@fastify/helmet": ["@fastify/helmet@13.2.1", "", { "dependencies": { "fastify-plugin": "^6.0.0", "helmet": "^8.0.0" } }, "sha512-MRrH6nA7Xx89yJqYgycvVfzAnXsfoZtpFVRyqy7Kt+WphRDRsnSKjBTHbzruw9sRVGGwW6CcHRliFL7ycRDeiQ=="],
 
-    "@fastify/jwt": ["@fastify/jwt@10.2.9", "", { "dependencies": { "@fastify/error": "^4.2.0", "@lukeed/ms": "^2.0.2", "fast-jwt": "^6.3.4", "fastify-plugin": "^6.0.0", "steed": "^1.1.3" } }, "sha512-jkjTnL6MVKuSw/cyP9ax1N7gY3/ISNzvKC6hlGF2y4AU5kLN9BuI0VqNxBjnbZa3qZp+jwVFVkxhn7kYrmF//w=="],
+    "@fastify/jwt": ["@fastify/jwt@10.2.10", "", { "dependencies": { "@fastify/error": "^5.0.0", "@lukeed/ms": "^2.0.2", "fast-jwt": "^6.3.4", "fastify-plugin": "^6.0.0", "steed": "^1.1.3" } }, "sha512-oX1yIVJ1RTeZs2q0DI1wh5P0CYDTq0OA6+ppr04U18Mr7Wh5V+fuuGKlIO1sbh9lBr5r0AnGK9ZA6bYwq4h1TQ=="],
 
     "@fastify/merge-json-schemas": ["@fastify/merge-json-schemas@0.2.2", "", { "dependencies": { "dequal": "^2.0.3" } }, "sha512-d/gx9sRbUCVgGRGzma46wLcwiY8noTqO2Nmjg/vbTARxHRE5bdh5PIL8s97Lt1X7ScRWRW52eVYxwIoPwIdVUA=="],
 
@@ -704,9 +704,15 @@
 
     "@fastify/ajv-compiler/fast-uri": ["fast-uri@4.2.4", "", {}, "sha512-ARrctoImibWG27hlPe0Gc93d6HwZBYipqd9QhnXyYzS101vKmqx2J/1R8kzhnnYTph0umtJqu9rqIuYtVDaAOg=="],
 
+    "@fastify/multipart/@fastify/error": ["@fastify/error@4.3.0", "", {}, "sha512-mtIdc4R7HnUMOuUDQgnJkEF+Omr2p3JrSSJ44+RME/eAQ5TqdDy5MvXAjze/RyVHhJckuJKkXnMhKfPmFMKqyA=="],
+
+    "@fastify/static/@fastify/error": ["@fastify/error@4.3.0", "", {}, "sha512-mtIdc4R7HnUMOuUDQgnJkEF+Omr2p3JrSSJ44+RME/eAQ5TqdDy5MvXAjze/RyVHhJckuJKkXnMhKfPmFMKqyA=="],
+
     "@typescript-eslint/eslint-plugin/ignore": ["ignore@7.0.17", "", {}, "sha512-0c3zcBRlWmcKhcIQWckzkYncJRv5HHB8O32wO/FcWL8DDXWDJgiEF6SX9ThbTv5h/eZ+xJK+VvDjjQ+cQJhp3Q=="],
 
     "@typescript-eslint/typescript-estree/minimatch": ["minimatch@11.0.10", "", { "dependencies": { "@isaacs/nonrecursive-glob-match": "^1.1.0", "brace-expansion": "^5.0.12" } }, "sha512-L3/cjhQ5E6lft0VCp/2mO3Ic74RnutKy3rz7iGwp/6w1hKcO262g2rbfacFyw6eBig5OdI0nu5PpuA0/WQs9Tw=="],
+
+    "avvio/@fastify/error": ["@fastify/error@4.3.0", "", {}, "sha512-mtIdc4R7HnUMOuUDQgnJkEF+Omr2p3JrSSJ44+RME/eAQ5TqdDy5MvXAjze/RyVHhJckuJKkXnMhKfPmFMKqyA=="],
 
     "eslint/ajv": ["ajv@6.15.0", "", { "dependencies": { "fast-deep-equal": "^3.1.1", "fast-json-stable-stringify": "^2.0.0", "json-schema-traverse": "^0.4.1", "uri-js": "^4.2.2" } }, "sha512-fgFx7Hfoq60ytK2c7DhnF8jIvzYgOMxfugjLOSMHjLIPgenqa7S7oaagATUq99mV6IYvN2tRmC0wnTYX6iPbMw=="],
 
@@ -717,6 +723,8 @@
     "espree/eslint-visitor-keys": ["eslint-visitor-keys@4.2.1", "", {}, "sha512-Uhdk5sfqcee/9H/rCOJikYz67o0a2Tw2hGRPOG2Y1R2dg7brRe1uG0yaNQDHu+TO/uQPF/5eCapvYSmHUjt7JQ=="],
 
     "fast-json-stringify/fast-uri": ["fast-uri@4.2.4", "", {}, "sha512-ARrctoImibWG27hlPe0Gc93d6HwZBYipqd9QhnXyYzS101vKmqx2J/1R8kzhnnYTph0umtJqu9rqIuYtVDaAOg=="],
+
+    "fastify/@fastify/error": ["@fastify/error@4.3.0", "", {}, "sha512-mtIdc4R7HnUMOuUDQgnJkEF+Omr2p3JrSSJ44+RME/eAQ5TqdDy5MvXAjze/RyVHhJckuJKkXnMhKfPmFMKqyA=="],
 
     "fastify-sse-v2/fastify-plugin": ["fastify-plugin@4.5.1", "", {}, "sha512-stRHYGeuqpEZTL1Ef0Ovr2ltazUT9g844X5z/zEBFLG8RYlpDiOCIG+ATvYEp+/zmc7sN29mcIMp8gvYplYPIQ=="],
 
