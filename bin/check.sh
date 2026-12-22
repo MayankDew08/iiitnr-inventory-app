@@ -107,7 +107,7 @@ unit_backend-static() {
 }
 
 unit_gradle() {
-    local tasks=(ktlintCheck detekt :shared:jvmTest :android:assembleDebug)
+    local tasks=(ktlintCheck detekt :shared:jvmTest :android:assembleDebug :desktop:createRuntimeImage)
     if [[ $MODE == "check-full" ]]; then
         tasks+=(":web:wasmJsBrowserDistribution" "-Pkotlin.native.ignoreDisabledTargets=true")
     fi
@@ -117,16 +117,52 @@ unit_gradle() {
     # 8GB machine.
     local extra=()
     [[ ${CHECK_GRADLE_PARALLEL:-0} == 1 ]] && extra+=(--parallel)
-    (cd app && ./gradlew "${tasks[@]}" "${extra[@]}" --console=plain)
+    (
+        cd app || exit 1
+        ./gradlew "${tasks[@]}" "${extra[@]}" --console=plain || exit 1
+
+        # Match the extra checks in ci.yml's Kotlin job.
+        local apk
+        apk=$(find android/build/outputs/apk/debug -name '*.apk' -print -quit)
+        if [[ -z $apk ]]; then
+            echo "✗ debug APK was not produced" >&2
+            exit 1
+        fi
+        local apk_list="$LOGDIR/apk-list.txt"
+        if ! unzip -l "$apk" >"$apk_list" 2>&1; then
+            echo "✗ could not list debug APK contents" >&2
+            exit 1
+        fi
+        if ! grep -q 'assets/.*CHANGELOG\.md' "$apk_list"; then
+            echo "✗ debug APK is missing CHANGELOG.md" >&2
+            exit 1
+        fi
+
+        local rel
+        rel=$(grep -rl '^MODULES=' desktop/build/compose/tmp | sed -n '1p')
+        if [[ -z $rel ]]; then
+            echo "✗ desktop runtime MODULES file was not found" >&2
+            exit 1
+        fi
+        for m in java.base java.desktop java.sql jdk.unsupported; do
+            if ! grep -q -- "$m" "$rel"; then
+                echo "✗ packaged desktop runtime is missing $m" >&2
+                exit 1
+            fi
+        done
+    )
 }
 
 unit_backend-test() {
     (
         cd backend || exit 1
+        cleanup() {
+            podman compose -f compose.db.yaml --profile test down >/dev/null 2>&1 || true
+        }
+        trap cleanup EXIT
         podman compose -f compose.db.yaml --profile test up -d || exit 1
         local rc=0
         TEST_DATABASE_URL="$TEST_DB_URL" bun test --parallel=1 || rc=$?
-        podman compose -f compose.db.yaml --profile test down >/dev/null 2>&1
         exit $rc
     )
 }
@@ -141,7 +177,7 @@ UNITS=(backend-static gradle)
 LOGDIR=$(mktemp -d)
 trap 'rm -rf "$LOGDIR"' EXIT
 
-if ! (cd backend && bun install) >"$LOGDIR/install.log" 2>&1; then
+if ! (cd backend && bun install --frozen-lockfile) >"$LOGDIR/install.log" 2>&1; then
     printf '%s✗%s bun install failed\n\n' "$C_BAD" "$C_OFF"
     cat "$LOGDIR/install.log"
     exit 1
