@@ -232,7 +232,7 @@ function main() {
   const updatedReadme = updateReadmeSnippet(readme, relations);
 
   if (process.argv.includes('--check')) {
-    let current = '';
+    let current: string;
     try {
       current = readFileSync(outPath, 'utf8');
     } catch {

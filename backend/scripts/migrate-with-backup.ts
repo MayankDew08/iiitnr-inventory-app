@@ -21,7 +21,9 @@ function urlForMigrations(rawUrl: string): string {
       console.log('   (Using Supabase session port 5432 for schema/migrate steps)');
       return url.toString();
     }
-  } catch {}
+  } catch {
+    return rawUrl;
+  }
   return rawUrl;
 }
 
@@ -32,7 +34,7 @@ function run(cmd: string, description: string, env: NodeJS.ProcessEnv = process.
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(`\n❌ ${description} failed: ${message}`);
-    throw new Error(`${description} failed: ${message}`);
+    throw new Error(`${description} failed: ${message}`, { cause: err });
   }
 }
 
@@ -105,7 +107,9 @@ function main(): void {
   } finally {
     try {
       fs.unlinkSync(resetSqlFile);
-    } catch {}
+    } catch {
+      // Best-effort cleanup of the temporary reset SQL file.
+    }
   }
   run('bun run migrate', 'Applying migrations (drizzle migrate)', {
     ...process.env,
