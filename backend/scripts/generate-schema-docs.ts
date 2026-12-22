@@ -7,6 +7,8 @@ import {
   component,
   demoState,
   notification,
+  payment,
+  paymentAllocation,
   request,
   requestEmail,
   requestItem,
@@ -28,6 +30,10 @@ const RELATION_LABELS: Record<string, string> = {
   'Notification.requestId': 'notifies about',
   'RequestEmail.requestId': 'emailed for',
   'RequestEmail.recipientId': 'emailed',
+  'Payment.userId': 'pays',
+  'Payment.verifiedByUserId': 'verifies',
+  'PaymentAllocation.paymentId': 'allocates',
+  'PaymentAllocation.requestId': 'settles',
   'user_lab.user_id': 'assigned_to',
 };
 
@@ -40,6 +46,8 @@ const TABLES = [
   auditLog,
   notification,
   requestEmail,
+  payment,
+  paymentAllocation,
   demoState,
 ];
 
@@ -122,6 +130,8 @@ function isUnique(config: ReturnType<typeof getTableConfig>, column: Column): bo
   return config.indexes.some(
     (index) =>
       index.config.unique &&
+      // Partial unique indexes do not make the column globally unique.
+      !index.config.where &&
       // Only a single-column unique index makes the column itself unique.
       index.config.columns.length === 1 &&
       index.config.columns.some((c) => 'name' in c && c.name === column.name),
@@ -216,8 +226,9 @@ function updateReadmeSnippet(content: string, snippet: string): string {
   const begin = content.indexOf(README_BEGIN);
   const end = content.indexOf(README_END);
   if (begin === -1 || end === -1 || end < begin) {
-    console.warn(`⚠️  Could not find the generated snippet markers in README.md`);
-    return content;
+    throw new Error(
+      `README.md is missing the generated snippet markers (${README_BEGIN} / ${README_END})`,
+    );
   }
   return content.slice(0, begin + README_BEGIN.length) + '\n' + snippet + '\n' + content.slice(end);
 }
@@ -229,7 +240,14 @@ function main() {
   const content = buildDocument();
   const relations = buildRelationsDiagram();
   const readme = readFileSync(readmePath, 'utf8');
-  const updatedReadme = updateReadmeSnippet(readme, relations);
+  let updatedReadme: string;
+  try {
+    updatedReadme = updateReadmeSnippet(readme, relations);
+  } catch (err) {
+    console.error(`❌ ${err instanceof Error ? err.message : String(err)}`);
+    process.exitCode = 1;
+    return;
+  }
 
   if (process.argv.includes('--check')) {
     let current: string;

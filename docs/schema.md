@@ -112,6 +112,29 @@ erDiagram
         text metadata
         text sentAt
     }
+    Payment {
+        text id PK
+        text userId FK
+        integer amount
+        PaymentStatus status "PENDING|SUBMITTED|VERIFIED|REJECTED"
+        PaymentMethod method "UPI|CASH"
+        text utr
+        text proofFileName
+        text createdAt
+        text submittedAt
+        text verifiedAt
+        text rejectedAt
+        text verifiedByUserId FK
+        text rejectionReason
+        PaymentRejectionReason rejectionReasonCode "UTR_NOT_FOUND|AMOUNT_MISMATCH|PROOF_UNCLEAR|DUPLICATE_PAYMENT|OTHER"
+    }
+    PaymentAllocation {
+        text id PK
+        text paymentId FK
+        text requestId FK
+        integer amount
+        text createdAt
+    }
     DemoState {
         text id PK
         text lastResetAt
@@ -130,6 +153,10 @@ erDiagram
     Request ||--o{ Notification : "notifies about"
     Request ||--o{ RequestEmail : "emailed for"
     User ||--o{ RequestEmail : "emailed"
+    User ||--o{ Payment : "pays"
+    User ||--o{ Payment : "verifies"
+    Payment ||--o{ PaymentAllocation : "allocates"
+    Request ||--o{ PaymentAllocation : "settles"
 ```
 
 ## Notes

@@ -200,6 +200,10 @@ erDiagram
     Request ||--o{ Notification : "notifies about"
     Request ||--o{ RequestEmail : "emailed for"
     User ||--o{ RequestEmail : "emailed"
+    User ||--o{ Payment : "pays"
+    User ||--o{ Payment : "verifies"
+    Payment ||--o{ PaymentAllocation : "allocates"
+    Request ||--o{ PaymentAllocation : "settles"
 ```
 <!-- END GENERATED: schema-relations -->
 
