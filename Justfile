@@ -136,9 +136,35 @@ check-ui:
       :desktop:compileKotlinJvm :shared:compileKotlinWasmJs \
       :web:compileKotlinWasmJs :android:compileDebugKotlin :shared:jvmTest
 
-# Sequential equivalent of `check`, for environments without bash (e.g. Windows).
+[unix]
+verify-apk-changelog:
+    cd {{app}} && apk="$(find android/build/outputs/apk/debug -name '*.apk' -print -quit)" && test -n "$apk" && unzip -l "$apk" | grep -q 'assets/.*CHANGELOG\.md'
+
+[windows]
+verify-apk-changelog:
+    cd {{app}} && powershell -NoProfile -Command "$apk = Get-ChildItem android/build/outputs/apk/debug -Filter '*.apk' -Recurse | Select-Object -First 1; if (-not $apk) { exit 1 }; $entries = & tar -tf $apk.FullName; if (-not ($entries -match 'assets/.*CHANGELOG\.md')) { exit 1 }"
+
+[unix]
+verify-desktop-runtime:
+    cd {{app}} && {{gradle}} :desktop:createRuntimeImage
+    cd {{app}} && rel="$(grep -rl '^MODULES=' desktop/build/compose/tmp | sed -n '1p')" && test -n "$rel" && for m in java.base java.desktop java.sql jdk.unsupported; do grep -q -- "$m" "$rel" || { echo "packaged runtime is missing $m"; exit 1; }; done
+
+[windows]
+verify-desktop-runtime:
+    cd {{app}} && {{gradle}} :desktop:createRuntimeImage
+    cd {{app}} && powershell -NoProfile -Command "$f = Get-ChildItem desktop/build/compose/tmp -Recurse -File | Select-String -Pattern '^MODULES=' | Select-Object -First 1; if (-not $f) { exit 1 }; foreach ($m in @('java.base','java.desktop','java.sql','jdk.unsupported')) { if (-not (Select-String -Path $f.Path -Pattern $m -Quiet)) { Write-Host 'packaged runtime is missing' $m; exit 1 } }"
+
+# Sequential equivalent of CI's PR gates, for environments without bash (e.g. Windows).
 [group('quality')]
-check-seq: typecheck lint detekt check-schema fmt-check app-test app-build test
+check-seq:
+    cd {{backend}} && bun run typecheck
+    cd {{backend}} && bun run lint
+    cd {{backend}} && bun run format:check
+    cd {{backend}} && bun run scripts/generate-schema-docs.ts --check
+    cd {{app}} && {{gradle}} ktlintCheck detekt :shared:jvmTest :android:assembleDebug
+    @just verify-apk-changelog
+    @just verify-desktop-runtime
+    @just test
 
 [group('schema')]
 gen-schema:
