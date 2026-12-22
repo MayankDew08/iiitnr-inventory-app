@@ -36,7 +36,7 @@
     "fastify-sse-v2": "^4.2.2",
     "google-auth-library": "^11.3.4",
     "it-pushable": "^3.2.4",
-    "nodemailer": "^10.6.3",
+    "nodemailer": "^11.0.0",
     "pg": "8.23.1",
     "xss": "^1.0.17"
   },
