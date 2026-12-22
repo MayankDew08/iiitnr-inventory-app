@@ -1,16 +1,11 @@
 import 'dotenv/config';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const BACKUPS_DIR = path.join(process.cwd(), 'backups');
-
-const APP_TABLES = [
-  'public."Component"',
-  'public."Request"',
-  'public."RequestItem"',
-  'public."User"',
-];
+const BACKEND_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const BACKUPS_DIR = path.join(BACKEND_DIR, 'backups');
 
 function urlForMigrations(rawUrl: string): string {
   try {
@@ -27,10 +22,14 @@ function urlForMigrations(rawUrl: string): string {
   return rawUrl;
 }
 
-function run(cmd: string, description: string, env: NodeJS.ProcessEnv = process.env): void {
+function run(command: string, args: string[], description: string, env = process.env): void {
   console.log(`\n▶ ${description}...`);
   try {
-    execSync(cmd, { stdio: 'inherit', env: { ...env }, shell: '/bin/bash' });
+    execFileSync(command, args, {
+      stdio: 'inherit',
+      env: { ...env },
+      cwd: BACKEND_DIR,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(`\n❌ ${description} failed: ${message}`);
@@ -38,16 +37,39 @@ function run(cmd: string, description: string, env: NodeJS.ProcessEnv = process.
   }
 }
 
-function getArg(name: string): string | undefined {
-  const argv = process.argv.slice(2);
-  const prefix = `${name}=`;
+function getRestoreFrom(argv: string[]): string | undefined {
+  const prefix = '--restore-from=';
   for (let i = 0; i < argv.length; i++) {
-    const currentArg = argv[i];
-    if (currentArg === undefined) continue;
-    if (currentArg === name) return argv[i + 1];
-    if (currentArg.startsWith(prefix)) return currentArg.slice(prefix.length);
+    const arg = argv[i];
+    if (arg === undefined) continue;
+    if (arg === '--restore-from') {
+      const value = argv[i + 1];
+      if (!value) {
+        throw new Error('❌ --restore-from requires a SQL file path');
+      }
+      return value;
+    }
+    if (arg.startsWith(prefix)) {
+      const value = arg.slice(prefix.length);
+      if (!value) {
+        throw new Error('❌ --restore-from requires a SQL file path');
+      }
+      return value;
+    }
   }
   return undefined;
+}
+
+function requireNonEmptyFile(filePath: string, label: string): void {
+  let stats: fs.Stats;
+  try {
+    stats = fs.statSync(filePath);
+  } catch {
+    throw new Error(`❌ ${label} not found: ${filePath}`);
+  }
+  if (!stats.isFile() || stats.size === 0) {
+    throw new Error(`❌ ${label} is empty or not a file: ${filePath}`);
+  }
 }
 
 function main(): void {
@@ -56,52 +78,70 @@ function main(): void {
     throw new Error('❌ DATABASE_URL must be set and point to a PostgreSQL database.');
   }
 
-  const restoreFrom = getArg('--restore-from');
+  const restoreFrom = getRestoreFrom(process.argv.slice(2));
   const restoreFile = restoreFrom
     ? path.isAbsolute(restoreFrom)
       ? restoreFrom
-      : path.join(process.cwd(), restoreFrom)
+      : path.resolve(process.cwd(), restoreFrom)
     : null;
-  if (restoreFile && !fs.existsSync(restoreFile)) {
-    throw new Error(`❌ Restore file not found: ${restoreFile}`);
+  if (restoreFile) {
+    requireNonEmptyFile(restoreFile, 'Restore file');
   }
 
-  if (!fs.existsSync(BACKUPS_DIR)) {
-    fs.mkdirSync(BACKUPS_DIR, { recursive: true });
-  }
+  fs.mkdirSync(BACKUPS_DIR, { recursive: true, mode: 0o700 });
+  fs.chmodSync(BACKUPS_DIR, 0o700);
 
-  const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
   const backupFile = path.join(BACKUPS_DIR, `data_${timestamp}.sql`);
   const dataToRestore = restoreFile ?? backupFile;
 
   console.log('📦 Migrate with backup');
-  if (restoreFile) {
-    console.log('   Restore from (custom):', dataToRestore);
-  } else {
-    console.log('   Backup file:', backupFile);
-  }
+  console.log('   Restore from:', dataToRestore);
 
   if (!restoreFile) {
-    const tableArgs = APP_TABLES.map((t) => `-t '${t}'`).join(' ');
-    run(
-      `pg_dump "$DATABASE_URL" --data-only --no-owner --no-acl ${tableArgs} -f "${backupFile}"`,
-      'Backing up app data (pg_dump)',
-      process.env,
-    );
+    const partialBackup = `${backupFile}.partial`;
+    try {
+      run(
+        'pg_dump',
+        [
+          '--data-only',
+          '--no-owner',
+          '--no-acl',
+          '--schema=public',
+          '--exclude-table=public._prisma_migrations',
+          '-f',
+          partialBackup,
+          url,
+        ],
+        'Backing up app data (pg_dump)',
+      );
+      requireNonEmptyFile(partialBackup, 'Backup file');
+      fs.chmodSync(partialBackup, 0o600);
+      fs.renameSync(partialBackup, backupFile);
+      console.log(`   Backup file: ${backupFile}`);
+    } finally {
+      try {
+        fs.unlinkSync(partialBackup);
+      } catch {
+        // Already renamed on success, or never created on failure.
+      }
+    }
   }
 
   const resetSql = [
-    'DROP SCHEMA public CASCADE',
+    'DROP SCHEMA IF EXISTS public CASCADE',
+    'DROP SCHEMA IF EXISTS drizzle CASCADE',
     'CREATE SCHEMA public',
     'GRANT ALL ON SCHEMA public TO public',
   ].join(';\n');
   const resetSqlFile = path.join(BACKUPS_DIR, `.reset_${timestamp}.sql`);
-  fs.writeFileSync(resetSqlFile, resetSql, 'utf8');
+  fs.writeFileSync(resetSqlFile, resetSql, { encoding: 'utf8', mode: 0o600 });
   const migrationUrl = urlForMigrations(url);
   try {
     run(
-      `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "${resetSqlFile}"`,
-      'Dropping and recreating public schema',
+      'psql',
+      [migrationUrl, '-X', '-v', 'ON_ERROR_STOP=1', '--single-transaction', '-f', resetSqlFile],
+      'Dropping and recreating public and drizzle schemas',
       { ...process.env, DATABASE_URL: migrationUrl },
     );
   } finally {
@@ -111,15 +151,17 @@ function main(): void {
       // Best-effort cleanup of the temporary reset SQL file.
     }
   }
-  run('bun run migrate', 'Applying migrations (drizzle migrate)', {
+
+  run('bun', ['run', 'migrate'], 'Applying migrations (drizzle migrate)', {
     ...process.env,
     DATABASE_URL: migrationUrl,
   });
 
   run(
-    `psql "$DATABASE_URL" -v ON_ERROR_STOP=0 -f "${dataToRestore}"`,
+    'psql',
+    [migrationUrl, '-X', '-v', 'ON_ERROR_STOP=1', '--single-transaction', '-f', dataToRestore],
     'Restoring data (psql)',
-    process.env,
+    { ...process.env, DATABASE_URL: migrationUrl },
   );
 
   console.log('\n✅ Done. Data backed up, migrations applied, data restored.');
