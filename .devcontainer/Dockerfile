@@ -1,4 +1,4 @@
-FROM docker.io/library/alpine:3.25.0
+FROM docker.io/library/alpine:3.25.1
 
 ENV BUN_INSTALL=/root/.bun
 ENV PATH="$BUN_INSTALL/bin:$PATH"

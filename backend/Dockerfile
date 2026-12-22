@@ -1,10 +1,10 @@
-FROM docker.io/oven/bun:1.4.5-slim AS deps
+FROM docker.io/oven/bun:1.5.0-slim AS deps
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile --production
 RUN mkdir -p /app/uploads/images && chown -R 65532:65532 /app/uploads
 
-FROM docker.io/oven/bun:1.4.5-distroless AS runner
+FROM docker.io/oven/bun:1.5.0-distroless AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=deps --chown=65532:65532 /app/node_modules ./node_modules
