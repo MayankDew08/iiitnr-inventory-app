@@ -7,9 +7,11 @@ set windows-shell := ["cmd.exe", "/c"]
 backend := "backend"
 app     := "app"
 
-img     := "iiitnr-inventory"
-tag     := "latest"
-port    := "4000"
+img        := "iiitnr-inventory"
+tag        := "latest"
+prod_image := "localhost/backend_backend:latest"
+prev_image := "localhost/backend_backend:previous"
+port       := "4000"
 uploads := "uploads"
 
 test_db_url := "postgresql://postgres:postgres@localhost:5432/iiitnr_inventory_test"
@@ -201,7 +203,7 @@ size: image
 [group('container')]
 run:
     cd {{backend}} && podman run --rm --name backend-dev \
-      --env-file .env \
+      --env-file .env -e PORT={{port}} \
       -p {{port}}:{{port}} \
       -v ./uploads:/app/uploads \
       -v ./private-uploads:/app/private-uploads \
@@ -211,7 +213,7 @@ run:
 run-ro:
     cd {{backend}} && podman run --rm --name backend-dev-ro \
       --read-only --tmpfs /tmp \
-      --env-file .env -e SKIP_SEED=1 \
+      --env-file .env -e SKIP_SEED=1 -e PORT={{port}} \
       -p {{port}}:{{port}} \
       -v ./uploads:/app/uploads \
       -v ./private-uploads:/app/private-uploads \
@@ -224,11 +226,47 @@ seed:
 
 [unix]
 deploy-web:
-    @if [ -z "${GOOGLE_WEB_CLIENT_ID:-}" ]; then \
-      echo "ERROR: GOOGLE_WEB_CLIENT_ID not set (check backend/.env)"; exit 1; fi
-    cd {{app}} && {{gradle}} :web:wasmJsBrowserDistribution -Pkotlin.native.ignoreDisabledTargets=true
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    if [[ -z "${GOOGLE_WEB_CLIENT_ID:-}" ]]; then
+      echo "ERROR: GOOGLE_WEB_CLIENT_ID not set (check backend/.env)" >&2
+      exit 1
+    fi
+
+    cd "{{app}}"
+    {{gradle}} :web:wasmJsBrowserDistribution -Pkotlin.native.ignoreDisabledTargets=true
+
+    src="web/build/dist/wasmJs/productionExecutable"
+    if [[ ! -f "$src/index.html" ]]; then
+      echo "ERROR: web build did not produce $src/index.html" >&2
+      exit 1
+    fi
+
     mkdir -p /srv/web
-    cp -r {{app}}/web/build/dist/wasmJs/productionExecutable/. /srv/web/
+    tmp="/srv/web/.deploy.tmp"
+    trap 'rm -f -- "$tmp"' EXIT
+
+    # /srv/web is bind-mounted into Caddy, so update its contents in place.
+    # Copy new assets first, swap index.html atomically, then remove stale files.
+    while IFS= read -r -d '' file; do
+      rel="${file#"$src"/}"
+      mkdir -p "/srv/web/$(dirname "$rel")"
+      cp -a -- "$file" "$tmp"
+      mv -f -- "$tmp" "/srv/web/$rel"
+    done < <(find "$src" -type f ! -name 'index.html' -print0)
+
+    cp -a -- "$src/index.html" "$tmp"
+    mv -f -- "$tmp" /srv/web/index.html
+
+    while IFS= read -r -d '' file; do
+      rel="${file#/srv/web/}"
+      if [[ ! -e "$src/$rel" ]]; then
+        rm -f -- "$file"
+      fi
+    done < <(find /srv/web -type f -print0)
+    find /srv/web -mindepth 1 -type d -empty -delete
+
     echo "Web app deployed to /srv/web"
 
 # Check everything `deploy` assumes about the host *before* the running container
@@ -243,6 +281,11 @@ deploy-check:
 
     if [ ! -f .env ]; then
       echo "❌ backend/.env is missing — copy .env.example and fill it in"
+      exit 1
+    fi
+
+    if [ -z "${GOOGLE_WEB_CLIENT_ID:-}" ]; then
+      echo "❌ GOOGLE_WEB_CLIENT_ID is empty in backend/.env — the web deploy cannot build"
       exit 1
     fi
 
@@ -263,11 +306,11 @@ deploy-check:
 
     # The container probes private-uploads/ as uid 65532 at boot, so test the bind
     # mount with the image's own user instead of discovering it after the restart.
-    if podman image exists localhost/backend_backend:latest; then
+    if podman image exists {{prod_image}}; then
       probe() {
         podman run --rm --entrypoint /usr/local/bin/bun \
           -v "$PWD/private-uploads:/app/private-uploads" \
-          localhost/backend_backend:latest \
+          {{prod_image}} \
           -e 'await Bun.write("/app/private-uploads/payments/.probe","ok"); await Bun.file("/app/private-uploads/payments/.probe").delete()' \
           >/dev/null 2>&1
       }
@@ -283,29 +326,60 @@ deploy-check:
         exit 1
       fi
     else
-      echo '… localhost/backend_backend:latest does not exist yet — skipping the writability probe'
+      echo '… {{prod_image}} does not exist yet — skipping the writability probe'
     fi
 
     echo '✅ deploy preflight passed'
 
 [unix]
 deploy:
-    git pull
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    git pull --ff-only
     cp VERSION {{backend}}/VERSION
-    @if [ -z "${GOOGLE_WEB_CLIENT_ID:-}" ]; then \
-      echo "ERROR: GOOGLE_WEB_CLIENT_ID not set (check backend/.env)"; exit 1; fi
+
     just deploy-check
-    podman tag localhost/backend_backend:latest localhost/backend_backend:previous
-    podman compose -f {{backend}}/compose.prod.yaml up -d --build --force-recreate --remove-orphans backend caddy
-    just deploy-web
-    @just verify
+
+    had_previous=0
+    if podman image exists {{prod_image}}; then
+      podman tag {{prod_image}} {{prev_image}}
+      had_previous=1
+    else
+      echo "… {{prod_image}} does not exist yet — skipping previous image tag"
+    fi
+
+    restore_previous_image() {
+      if (( had_previous )); then
+        podman tag {{prev_image}} {{prod_image}} || true
+      fi
+    }
+
+    # Build before switching either live artifact; if either build fails, leave
+    # the running backend and the published web bundle untouched.
+    if ! podman compose -f {{backend}}/compose.prod.yaml build backend; then
+      restore_previous_image
+      exit 1
+    fi
+    if ! just deploy-web; then
+      restore_previous_image
+      exit 1
+    fi
+
+    podman compose -f {{backend}}/compose.prod.yaml up -d --force-recreate --remove-orphans backend caddy
+    just verify
 
 [unix]
 verify:
     #!/usr/bin/env bash
     set -euo pipefail
 
-    c=backend-backend-1
+    c="$(podman compose -f {{backend}}/compose.prod.yaml ps -q backend | sed -n '1p')"
+    if [[ -z "$c" ]]; then
+      echo "❌ backend container not found"
+      exit 1
+    fi
+
     start=$SECONDS
     healthy=0
 
@@ -330,10 +404,17 @@ verify:
 previous:
     #!/usr/bin/env bash
     set -euo pipefail
-    podman tag localhost/backend_backend:latest localhost/backend_backend:failed || true
-    podman tag localhost/backend_backend:previous localhost/backend_backend:latest
+
+    if ! podman image exists {{prev_image}}; then
+      echo "❌ no previous image ({{prev_image}}) to roll back to" >&2
+      exit 1
+    fi
+
+    podman tag {{prod_image}} localhost/backend_backend:failed || true
+    podman tag {{prev_image}} {{prod_image}}
     podman compose -f {{backend}}/compose.prod.yaml up -d --force-recreate backend
-    echo "rolled back to $(podman inspect localhost/backend_backend:latest --format '{{{{.ID}}}}' | cut -c1-12)"
+    just verify
+    echo "rolled back to $(podman inspect {{prod_image}} --format '{{ "{{" }}.ID{{ "}}" }}' | cut -c1-12)"
 
 [unix]
 push: check
