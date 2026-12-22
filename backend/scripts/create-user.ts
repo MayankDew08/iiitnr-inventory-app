@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { readFileSync } from 'node:fs';
 import { eq } from 'drizzle-orm';
 import { hash } from 'bcryptjs';
 import { db, pool } from '../src/drizzle/db.js';
@@ -6,24 +7,48 @@ import { user } from '../src/drizzle/schema.js';
 import { UserRole } from '../src/utils/enums.js';
 
 function getArg(name: string): string | undefined {
-  const idx = process.argv.findIndex((a) => a === name || a.startsWith(`${name}=`));
-  if (idx === -1) return undefined;
-  const arg = process.argv[idx];
-  if (!arg) return undefined;
-  if (arg.includes('=')) return arg.split('=')[1];
-  return process.argv[idx + 1];
+  const prefix = `${name}=`;
+  for (let i = 2; i < process.argv.length; i++) {
+    const arg = process.argv[i];
+    if (arg === undefined) continue;
+    if (arg === name) {
+      const value = process.argv[i + 1];
+      if (value === undefined) {
+        throw new Error(`${name} requires a value`);
+      }
+      return value;
+    }
+    if (arg.startsWith(prefix)) {
+      return arg.slice(prefix.length);
+    }
+  }
+  return undefined;
+}
+
+function getPassword(): string | undefined {
+  if (process.argv.includes('--password-stdin')) {
+    return readFileSync(0, 'utf8').replace(/\r?\n$/, '');
+  }
+  return getArg('--password') ?? process.env.CREATE_USER_PASSWORD;
 }
 
 async function main() {
-  const email = getArg('--email')?.trim();
-  const password = getArg('--password');
+  const email = getArg('--email')?.trim().toLowerCase();
+  const password = getPassword();
   const name = getArg('--name')?.trim() || null;
   const roleRaw = getArg('--role')?.trim()?.toUpperCase();
 
   if (!email || !password || !roleRaw) {
     console.error(
-      'Usage: bun create:user -- --email someone@example.com --password secret --role PENDING|STUDENT|FACULTY|LA|ADMIN [--name "Full Name"]',
+      'Usage: bun create:user -- --email someone@example.com --password secret --role PENDING|STUDENT|FACULTY|LA|ADMIN [--name "Full Name"]\n' +
+        '       (or provide the password via --password-stdin or CREATE_USER_PASSWORD)',
     );
+    process.exitCode = 1;
+    return;
+  }
+
+  if (password.length < 8 || password.length > 128) {
+    console.error('Password must be between 8 and 128 characters.');
     process.exitCode = 1;
     return;
   }

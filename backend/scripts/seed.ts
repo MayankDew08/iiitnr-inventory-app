@@ -6,10 +6,28 @@ import { pool, db } from '../src/drizzle/db.js';
 import { user } from '../src/drizzle/schema.js';
 import { UserRole } from '../src/utils/enums.js';
 
+function isPlaceholderPassword(password: string): boolean {
+  const normalized = password.trim().toLowerCase();
+  return normalized === 'change_me' || normalized === 'change-me' || normalized === 'changeme';
+}
+
 async function main() {
-  const adminEmail = process.env.ADMIN_EMAIL || 'admin@test.com';
-  const adminPassword = process.env.ADMIN_PASSWORD || randomBytes(16).toString('base64url');
-  const adminName = process.env.ADMIN_NAME || 'Test Admin';
+  const adminEmail = (process.env.ADMIN_EMAIL?.trim() || 'admin@test.com').toLowerCase();
+  const configuredPassword = process.env.ADMIN_PASSWORD;
+  const adminName = process.env.ADMIN_NAME?.trim() || 'Test Admin';
+
+  if (configuredPassword) {
+    if (isPlaceholderPassword(configuredPassword)) {
+      throw new Error(
+        'ADMIN_PASSWORD must not use the placeholder value from .env.example; set a real password.',
+      );
+    }
+    if (configuredPassword.length < 8 || configuredPassword.length > 128) {
+      throw new Error('ADMIN_PASSWORD must be between 8 and 128 characters.');
+    }
+  }
+
+  const adminPassword = configuredPassword || randomBytes(16).toString('base64url');
 
   console.log('🌱 Seeding database...');
 
