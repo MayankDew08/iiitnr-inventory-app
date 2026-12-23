@@ -35,3 +35,46 @@ data class AnalyticsSummary(
     /** Labs the caller may filter by (admin: all; LA: assigned labs). */
     val scopeLabs: List<String> = emptyList(),
 )
+
+@Serializable
+data class ComponentDemand(
+    val componentId: String,
+    val name: String,
+    val lab: String,
+    val category: String? = null,
+    val requested: Int,
+)
+
+@Serializable
+data class TrendPoint(
+    /** First day of the week or month, `YYYY-MM-DD`. */
+    val start: String,
+    val requested: Int,
+)
+
+@Serializable
+data class DemandTrend(
+    /** `week` or `month`. */
+    val bucket: String,
+    val points: List<TrendPoint>,
+)
+
+@Serializable
+data class CategoryDemand(
+    val category: String? = null,
+    val requested: Int,
+)
+
+@Serializable
+data class LabDemand(
+    val lab: String,
+    val requested: Int,
+)
+
+@Serializable
+data class AnalyticsDemand(
+    val topComponents: List<ComponentDemand>,
+    val trend: DemandTrend,
+    val byCategory: List<CategoryDemand>,
+    val byLab: List<LabDemand>,
+)

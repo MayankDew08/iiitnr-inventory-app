@@ -1,5 +1,6 @@
 package com.iiitnr.inventoryapp.data.api
 
+import com.iiitnr.inventoryapp.data.models.AnalyticsDemand
 import com.iiitnr.inventoryapp.data.models.AnalyticsQuery
 import com.iiitnr.inventoryapp.data.models.AnalyticsSummary
 import io.ktor.client.HttpClient
@@ -19,6 +20,16 @@ open class AnalyticsApi(
     ): AnalyticsSummary =
         client
             .get("$baseUrl/analytics/summary") {
+                bearer(token)
+                applyAnalyticsQuery(query)
+            }.body()
+
+    open suspend fun getDemand(
+        token: String,
+        query: AnalyticsQuery,
+    ): AnalyticsDemand =
+        client
+            .get("$baseUrl/analytics/demand") {
                 bearer(token)
                 applyAnalyticsQuery(query)
             }.body()

@@ -1,12 +1,16 @@
 package com.iiitnr.inventoryapp.ui.screens.admin.analytics
 
 import com.iiitnr.inventoryapp.data.api.AnalyticsApi
+import com.iiitnr.inventoryapp.data.models.AnalyticsDemand
 import com.iiitnr.inventoryapp.data.models.AnalyticsQuery
 import com.iiitnr.inventoryapp.data.models.AnalyticsRange
 import com.iiitnr.inventoryapp.data.models.AnalyticsSummary
 import com.iiitnr.inventoryapp.data.models.ComponentCategory
+import com.iiitnr.inventoryapp.data.models.ComponentDemand
 import com.iiitnr.inventoryapp.data.models.ComponentLocation
+import com.iiitnr.inventoryapp.data.models.DemandTrend
 import com.iiitnr.inventoryapp.data.models.OverdueSummary
+import com.iiitnr.inventoryapp.data.models.TrendPoint
 import com.iiitnr.inventoryapp.data.storage.TokenManager
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.Dispatchers
@@ -101,6 +105,33 @@ class AnalyticsViewModelTest {
         )
     }
 
+    @Test
+    fun loadsDemandForTheSameFiltersAsTheCards() {
+        val viewModel = viewModel()
+
+        viewModel.selectCategory(ComponentCategory.SENSORS)
+
+        assertEquals(api.queries, api.demandQueries)
+        assertEquals(
+            "Relay",
+            viewModel.demand
+                ?.topComponents
+                ?.single()
+                ?.name,
+        )
+    }
+
+    @Test
+    fun aFailedDemandLoadShowsTheErrorInsteadOfHalfAScreen() {
+        api.failDemandWith = IllegalStateException("boom")
+
+        val viewModel = viewModel()
+
+        assertNull(viewModel.summary)
+        assertNull(viewModel.demand)
+        assertEquals(false, viewModel.errorMessage.isNullOrBlank())
+    }
+
     private class FakeTokenManager : TokenManager {
         private val _token = MutableStateFlow<String?>("token")
         override val token: Flow<String?> = _token
@@ -118,6 +149,17 @@ class AnalyticsViewModelTest {
         val queries = mutableListOf<AnalyticsQuery>()
         var summary: AnalyticsSummary = summary()
         var failWith: Throwable? = null
+        val demandQueries = mutableListOf<AnalyticsQuery>()
+        var failDemandWith: Throwable? = null
+
+        override suspend fun getDemand(
+            token: String,
+            query: AnalyticsQuery,
+        ): AnalyticsDemand {
+            demandQueries += query
+            failDemandWith?.let { throw it }
+            return demand()
+        }
 
         override suspend fun getSummary(
             token: String,
@@ -137,4 +179,21 @@ private fun summary(scopeLabs: List<String> = listOf("IoT_Lab", "Robo_Lab", "VLS
         overdue = OverdueSummary(items = 4, requests = 2),
         lowStock = 1,
         scopeLabs = scopeLabs,
+    )
+
+private fun demand() =
+    AnalyticsDemand(
+        topComponents =
+            listOf(
+                ComponentDemand(
+                    componentId = "c1",
+                    name = "Relay",
+                    lab = "IoT_Lab",
+                    category = "Actuators",
+                    requested = 7,
+                ),
+            ),
+        trend = DemandTrend(bucket = "week", points = listOf(TrendPoint(start = "2026-11-02", requested = 7))),
+        byCategory = emptyList(),
+        byLab = emptyList(),
     )

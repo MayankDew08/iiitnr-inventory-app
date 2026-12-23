@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.iiitnr.inventoryapp.data.api.AnalyticsApi
+import com.iiitnr.inventoryapp.data.models.AnalyticsDemand
 import com.iiitnr.inventoryapp.data.models.AnalyticsQuery
 import com.iiitnr.inventoryapp.data.models.AnalyticsRange
 import com.iiitnr.inventoryapp.data.models.AnalyticsSummary
@@ -16,6 +17,8 @@ import com.iiitnr.inventoryapp.data.storage.TokenManager
 import com.iiitnr.inventoryapp.utils.toAppError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -41,6 +44,8 @@ class AnalyticsViewModel(
         private set
 
     var summary by mutableStateOf<AnalyticsSummary?>(null)
+        private set
+    var demand by mutableStateOf<AnalyticsDemand?>(null)
         private set
     var isLoading by mutableStateOf(false)
         private set
@@ -97,13 +102,21 @@ class AnalyticsViewModel(
                     if (token == null) {
                         errorMessage = "No authentication token"
                     } else {
-                        val result = api.getSummary(token, query())
-                        summary = result
-                        labOptions = result.scopeLabs.mapNotNull(ComponentLocation::fromRaw)
+                        val query = query()
+                        // Every section answers the same filters; fetch them together.
+                        coroutineScope {
+                            val summaryResult = async { api.getSummary(token, query) }
+                            val demandResult = async { api.getDemand(token, query) }
+                            summary = summaryResult.await()
+                            demand = demandResult.await()
+                        }
+                        labOptions = summary?.scopeLabs.orEmpty().mapNotNull(ComponentLocation::fromRaw)
                     }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
+                    // Show the error, not a half-updated screen.
                     summary = null
+                    demand = null
                     val appError = e.toAppError()
                     // Unauthorized is handled globally by the login redirect.
                     if (appError !is AppError.Unauthorized) errorMessage = appError.message

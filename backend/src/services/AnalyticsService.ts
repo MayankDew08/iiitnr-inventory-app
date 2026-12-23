@@ -128,3 +128,133 @@ export async function getSummary(filters: AnalyticsFilters): Promise<AnalyticsSu
     scopeLabs: filters.scopeLabs,
   };
 }
+
+const TOP_COMPONENTS = 10;
+
+export interface ComponentDemand {
+  componentId: string;
+  name: string;
+  lab: LocationValue;
+  category: CategoryValue | null;
+  requested: number;
+}
+
+export type TrendBucket = 'week' | 'month';
+
+export interface AnalyticsDemand {
+  topComponents: ComponentDemand[];
+  trend: { bucket: TrendBucket; points: { start: string; requested: number }[] };
+  byCategory: { category: CategoryValue | null; requested: number }[];
+  byLab: { lab: LocationValue; requested: number }[];
+}
+
+/** Request items created in the window whose component is in scope, one row per item. */
+function demandItems(filters: AnalyticsFilters) {
+  return db
+    .select({
+      componentId: component.id,
+      name: component.name,
+      lab: component.location,
+      category: component.category,
+      quantity: requestItem.quantity,
+      createdAt: request.createdAt,
+    })
+    .from(requestItem)
+    .innerJoin(request, eq(request.id, requestItem.requestId))
+    .innerJoin(component, eq(component.id, requestItem.componentId))
+    .where(and(componentScope(filters), inWindow(filters)))
+    .as('demand_items');
+}
+
+export async function getDemand(filters: AnalyticsFilters): Promise<AnalyticsDemand> {
+  const bucket = trendBucket(filters);
+  if (filters.labs.length === 0) {
+    return {
+      topComponents: [],
+      trend: { bucket, points: fillBuckets(filters, bucket, new Map()) },
+      byCategory: [],
+      byLab: [],
+    };
+  }
+
+  const items = demandItems(filters);
+  const requested = sql<number>`sum(${items.quantity})::int`;
+  const bucketStart = sql<string>`to_char(date_trunc(${bucket}, ${items.createdAt}), 'YYYY-MM-DD')`;
+  const [topComponents, trendRows, byCategory, byLab] = await Promise.all([
+    db
+      .select({
+        componentId: items.componentId,
+        name: items.name,
+        lab: items.lab,
+        category: items.category,
+        requested,
+      })
+      .from(items)
+      .groupBy(items.componentId, items.name, items.lab, items.category)
+      .orderBy(sql`${requested} desc`, items.name)
+      .limit(TOP_COMPONENTS),
+    db
+      .select({ start: bucketStart, requested })
+      .from(items)
+      .groupBy(sql`1`),
+    db
+      .select({ category: items.category, requested })
+      .from(items)
+      .groupBy(items.category)
+      .orderBy(sql`${requested} desc`),
+    db
+      .select({ lab: items.lab, requested })
+      .from(items)
+      .groupBy(items.lab)
+      .orderBy(sql`${requested} desc`),
+  ]);
+  const totals = new Map(trendRows.map((row) => [row.start, row.requested]));
+  return {
+    topComponents,
+    trend: { bucket, points: fillBuckets(filters, bucket, totals) },
+    byCategory,
+    byLab,
+  };
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+// Longer windows switch to monthly points so the line stays readable.
+const MAX_WEEKLY_WINDOW_DAYS = 183;
+
+function trendBucket(filters: AnalyticsFilters): TrendBucket {
+  const days = (Date.parse(filters.to) - Date.parse(filters.from)) / DAY_MS;
+  return days > MAX_WEEKLY_WINDOW_DAYS ? 'month' : 'week';
+}
+
+/** Start of the UTC week (Monday, as Postgres `date_trunc('week')`) or month. */
+function bucketStartOf(date: Date, bucket: TrendBucket): Date {
+  if (bucket === 'month') return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
+  const day = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+  const daysSinceMonday = (date.getUTCDay() + 6) % 7;
+  return new Date(day - daysSinceMonday * DAY_MS);
+}
+
+function nextBucket(start: Date, bucket: TrendBucket): Date {
+  return bucket === 'month'
+    ? new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1))
+    : new Date(start.getTime() + 7 * DAY_MS);
+}
+
+/** Every bucket from `from` to `to`, so empty weeks show as zero instead of a gap. */
+function fillBuckets(
+  filters: AnalyticsFilters,
+  bucket: TrendBucket,
+  totals: Map<string, number>,
+): { start: string; requested: number }[] {
+  const points: { start: string; requested: number }[] = [];
+  const end = new Date(filters.to);
+  for (
+    let start = bucketStartOf(new Date(filters.from), bucket);
+    start <= end;
+    start = nextBucket(start, bucket)
+  ) {
+    const key = start.toISOString().slice(0, 10);
+    points.push({ start: key, requested: totals.get(key) ?? 0 });
+  }
+  return points;
+}

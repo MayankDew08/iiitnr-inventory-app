@@ -1,6 +1,6 @@
 import type { FastifyPluginCallback, FastifyRequest } from 'fastify';
 import { requireAdminOrLA } from '../middleware/auth.js';
-import { getSummary, type AnalyticsFilters } from '../services/AnalyticsService.js';
+import { getDemand, getSummary, type AnalyticsFilters } from '../services/AnalyticsService.js';
 import { getLabScopeForRole, toLabValue } from '../services/lab-scope.js';
 import { categoryValues } from '../utils/enums.js';
 import type { CategoryValue, UserRoleValue } from '../utils/enums.js';
@@ -60,6 +60,9 @@ export async function parseAnalyticsFilters(req: FastifyRequest): Promise<Analyt
 const analyticsRoutes: FastifyPluginCallback = (app, _opts, done) => {
   app.get('/summary', { preHandler: requireAdminOrLA }, async (req) =>
     getSummary(await parseAnalyticsFilters(req)),
+  );
+  app.get('/demand', { preHandler: requireAdminOrLA }, async (req) =>
+    getDemand(await parseAnalyticsFilters(req)),
   );
   done();
 };

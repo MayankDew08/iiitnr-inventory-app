@@ -115,6 +115,7 @@ private fun AnalyticsBody(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(2.dp))
             }
             SummaryCards(summary = summary, isCompact = isCompact)
+            viewModel.demand?.let { DemandSection(demand = it, isCompact = isCompact) }
         }
     }
 }

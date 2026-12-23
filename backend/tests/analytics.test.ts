@@ -382,3 +382,160 @@ describe('GET /analytics/summary', () => {
     expect(res.statusCode).toBe(403);
   });
 });
+
+/** Demand fixtures: two IoT parts asked for in the window, one Robo part, one old request. */
+async function seedDemandFixtures() {
+  const sensor = await createComponent({
+    name: 'DHT22',
+    totalQuantity: 20,
+    category: ComponentCategory.Sensors,
+    location: Location.IoT_Lab,
+  });
+  const relay = await createComponent({
+    name: 'Relay',
+    totalQuantity: 20,
+    category: ComponentCategory.Actuators,
+    location: Location.IoT_Lab,
+  });
+  const servo = await createComponent({
+    name: 'Servo',
+    totalQuantity: 20,
+    category: ComponentCategory.Others,
+    location: Location.Robo_Lab,
+  });
+  if (!sensor || !relay || !servo) throw new Error('fixture components not created');
+  const base = { userId: studentId, targetFacultyId: facultyId, projectTitle: 'Demand' };
+  // Sensor: 3 + 2 = 5, whatever happened to the requests.
+  await createRequest({
+    ...base,
+    status: 'PENDING',
+    createdAt: daysAgo(3),
+    items: [{ componentId: sensor.id, quantity: 3 }],
+  });
+  await createRequest({
+    ...base,
+    status: 'REJECTED',
+    createdAt: daysAgo(10),
+    items: [{ componentId: sensor.id, quantity: 2 }],
+  });
+  // Relay: 7 in one issued request.
+  await createRequest({
+    ...base,
+    status: 'ISSUED',
+    createdAt: daysAgo(10),
+    fulfilledAt: daysAgo(9),
+    items: [{ componentId: relay.id, quantity: 7, fulfilledQuantity: 7 }],
+  });
+  // Servo: 1.
+  await createRequest({
+    ...base,
+    status: 'PENDING',
+    createdAt: daysAgo(20),
+    items: [{ componentId: servo.id, quantity: 1 }],
+  });
+  // Relay again, but 60 days ago: outside the default 30-day window.
+  await createRequest({
+    ...base,
+    status: 'RETURNED',
+    createdAt: daysAgo(60),
+    items: [{ componentId: relay.id, quantity: 10, fulfilledQuantity: 10, returnedQuantity: 10 }],
+  });
+  return { sensor, relay, servo };
+}
+
+describe('GET /analytics/demand', () => {
+  test('an LA only sees demand for their own labs', async () => {
+    await seedDemandFixtures();
+
+    const res = await get('/analytics/demand', laIotToken);
+
+    const body = res.json();
+    expect(body.topComponents.map((c: { name: string }) => c.name)).toEqual(['Relay', 'DHT22']);
+    expect(body.byLab).toEqual([{ lab: Location.IoT_Lab, requested: 12 }]);
+  });
+
+  async function seedTrendFixtures() {
+    const part = await createComponent({ name: 'Trend part', totalQuantity: 50 });
+    if (!part) throw new Error('fixture component not created');
+    const at = (day: string, quantity: number) =>
+      createRequest({
+        userId: studentId,
+        targetFacultyId: facultyId,
+        projectTitle: 'Trend',
+        status: 'PENDING',
+        createdAt: `${day}T10:00:00.000Z`,
+        items: [{ componentId: part.id, quantity }],
+      });
+    await at('2026-11-03', 2); // week of Mon 2 Nov
+    await at('2026-11-04', 1); // week of Mon 2 Nov
+    await at('2026-11-18', 5); // week of Mon 16 Nov
+    await at('2026-11-29', 4); // Sun 29 Nov, week of Mon 23 Nov
+  }
+
+  test('buckets the trend by week and fills empty weeks with zero', async () => {
+    await seedTrendFixtures();
+
+    const res = await get(
+      '/analytics/demand?from=2026-11-02T00:00:00.000Z&to=2026-11-29T23:59:59.000Z',
+      adminToken,
+    );
+
+    expect(res.json().trend).toEqual({
+      bucket: 'week',
+      points: [
+        { start: '2026-11-02', requested: 3 },
+        { start: '2026-11-09', requested: 0 },
+        { start: '2026-11-16', requested: 5 },
+        { start: '2026-11-23', requested: 4 },
+      ],
+    });
+  });
+
+  test('switches to monthly buckets for windows longer than about six months', async () => {
+    await seedTrendFixtures();
+
+    const res = await get(
+      '/analytics/demand?from=2026-01-01T00:00:00.000Z&to=2026-12-31T23:59:59.000Z',
+      adminToken,
+    );
+
+    const trend = res.json().trend;
+    expect(trend.bucket).toBe('month');
+    expect(trend.points).toHaveLength(12);
+    expect(trend.points[10]).toEqual({ start: '2026-11-01', requested: 12 });
+    expect(trend.points[11]).toEqual({ start: '2026-12-01', requested: 0 });
+  });
+
+  test('ranks components by quantity requested in the window, with lab and category rollups', async () => {
+    const { sensor, relay, servo } = await seedDemandFixtures();
+
+    const res = await get('/analytics/demand', adminToken);
+
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(
+      body.topComponents.map((c: { componentId: string; requested: number }) => [
+        c.componentId,
+        c.requested,
+      ]),
+    ).toEqual([
+      [relay.id, 7],
+      [sensor.id, 5],
+      [servo.id, 1],
+    ]);
+    expect(body.topComponents[0]).toMatchObject({
+      name: 'Relay',
+      lab: Location.IoT_Lab,
+      category: ComponentCategory.Actuators,
+    });
+    expect(body.byCategory).toEqual([
+      { category: ComponentCategory.Actuators, requested: 7 },
+      { category: ComponentCategory.Sensors, requested: 5 },
+      { category: ComponentCategory.Others, requested: 1 },
+    ]);
+    expect(body.byLab).toEqual([
+      { lab: Location.IoT_Lab, requested: 12 },
+      { lab: Location.Robo_Lab, requested: 1 },
+    ]);
+  });
+});
