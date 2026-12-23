@@ -102,9 +102,9 @@ class AnalyticsDetailTest {
     fun lowStockKeepsOnlyComponentsBelowThePeriodsDemand() {
         val rows =
             listOf(
-                restock("Short", available = 1, requested = 3),
-                restock("Exactly enough", available = 3, requested = 3),
-                restock("Unasked", available = 0, requested = 0),
+                restock("Short", available = 1, issued = 3),
+                restock("Exactly enough", available = 3, issued = 3),
+                restock("Unasked", available = 0, issued = 0),
             )
 
         assertEquals(listOf("Short"), lowStockRows(rows, search = "").map { it.name })
@@ -177,7 +177,7 @@ class AnalyticsDetailTest {
     @Test
     fun lowStockReadsTheRestockListAndHidesWhatIsNotShort() {
         api.restock =
-            listOf(restock("Short", available = 0, requested = 2), restock("Fine", available = 9, requested = 2))
+            listOf(restock("Short", available = 0, issued = 2), restock("Fine", available = 9, issued = 2))
         val viewModel = AnalyticsDetailViewModel(FakeTokens(), api, now = { now })
 
         viewModel.open(AnalyticsDetail.LOW_STOCK, DashboardFilters())
@@ -208,16 +208,27 @@ class AnalyticsDetailTest {
     }
 
     @Test
-    fun lowStockExportsTheRestockCsvForTheSameFilters() {
-        api.csv = "name,available\nServo,0"
+    fun lowStockExportsOnlyTheRowsShownOnThisPage() {
+        api.restock =
+            listOf(
+                restock("Short", available = 1, issued = 3),
+                restock("Healthy", available = 20, issued = 2),
+            )
         val viewModel = AnalyticsDetailViewModel(FakeTokens(), api, now = { now })
         viewModel.open(AnalyticsDetail.LOW_STOCK, DashboardFilters(lab = ComponentLocation.IOT_LAB))
         var result: CsvExport? = null
 
         viewModel.exportRestockCsv { result = it }
 
-        assertEquals(CsvExport.Ready("name,available\nServo,0"), result)
-        assertEquals("IoT_Lab", api.queries.last().lab)
+        // Only the low-stock row is on screen, so only it is exported — never
+        // the full ranked list, and never a second network round trip.
+        assertEquals(
+            CsvExport.Ready(
+                "Component,Lab,Category,Available,Total,Requested,Issued,Unmet,Days of cover\n" +
+                    "Short,IoT Lab,,1,10,3,3,0,10.0",
+            ),
+            result,
+        )
     }
 
     // --- fixtures -----------------------------------------------------------
@@ -243,20 +254,22 @@ class AnalyticsDetailTest {
         daysOverdue = daysOverdue,
     )
 
+    // Mirrors the backend: days of cover at a 30-day window's issue rate, so
+    // the Short/Exactly-enough/Unasked split below matches real thresholds.
     private fun restock(
         name: String,
         available: Int,
-        requested: Int,
+        issued: Int,
     ) = RestockRow(
         componentId = name,
         name = name,
         lab = "IoT_Lab",
         available = available,
         total = 10,
-        requested = requested,
-        shortfall = maxOf(requested - available, 0),
+        requested = issued,
+        issued = issued,
         unmet = 0,
-        daysOfCover = 1.0,
+        daysOfCover = if (issued == 0) 9999.0 else (available.toDouble() / issued) * 30,
     )
 
     private class FakeTokens : TokenManager {

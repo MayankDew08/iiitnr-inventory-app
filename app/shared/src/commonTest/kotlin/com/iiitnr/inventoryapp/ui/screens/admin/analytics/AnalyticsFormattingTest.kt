@@ -52,24 +52,27 @@ class AnalyticsFormattingTest {
     }
 
     @Test
-    fun restockRowsUnderAWeekOfCoverAreUrgent() {
-        assertEquals(CoverUrgency.URGENT, coverUrgency(row(daysOfCover = 6.9, shortfall = 0)))
-        assertEquals(CoverUrgency.SHORT, coverUrgency(row(daysOfCover = 10.0, shortfall = 4)))
-        assertEquals(CoverUrgency.OK, coverUrgency(row(daysOfCover = 200.0, shortfall = 0)))
+    fun restockRowsUnderAWeekOfCoverAreUrgentUnderAMonthAreShort() {
+        assertEquals(CoverUrgency.URGENT, coverUrgency(row(daysOfCover = 6.9, issued = 3)))
+        assertEquals(CoverUrgency.SHORT, coverUrgency(row(daysOfCover = 10.0, issued = 3)))
+        assertEquals(CoverUrgency.OK, coverUrgency(row(daysOfCover = 200.0, issued = 3)))
     }
 
     @Test
-    fun stockLineSaysWhatIsLeftAndWhatIsMissing() {
+    fun stockLineSaysWhatIsLeftAndWhatMoved() {
         assertEquals(
-            "2 of 10 left · 6 asked · 4 short · 3 not handed over",
-            stockLine(row(daysOfCover = 10.0, shortfall = 4, category = "Sensors", unmet = 3)),
+            "2 of 10 left · 4 issued this period · 3 not handed over",
+            stockLine(row(daysOfCover = 10.0, issued = 4, category = "Sensors", unmet = 3)),
         )
-        assertEquals("20 of 10 left · 6 asked", stockLine(row(daysOfCover = 200.0, shortfall = 0, available = 20)))
+        assertEquals(
+            "20 of 10 left · 6 issued this period",
+            stockLine(row(daysOfCover = 200.0, issued = 6, available = 20)),
+        )
     }
 
     private fun row(
         daysOfCover: Double,
-        shortfall: Int,
+        issued: Int,
         category: String? = null,
         unmet: Int = 0,
         available: Int = 2,
@@ -81,7 +84,7 @@ class AnalyticsFormattingTest {
         available = available,
         total = 10,
         requested = 6,
-        shortfall = shortfall,
+        issued = issued,
         unmet = unmet,
         daysOfCover = daysOfCover,
     )

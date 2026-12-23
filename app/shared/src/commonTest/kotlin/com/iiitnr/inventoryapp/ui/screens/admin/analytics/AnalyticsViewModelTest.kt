@@ -296,7 +296,7 @@ private fun restockRow(
     available = 1,
     total = 5,
     requested = 3,
-    shortfall = 2,
+    issued = 3,
     unmet = 0,
     daysOfCover = daysOfCover,
 )

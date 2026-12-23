@@ -52,10 +52,10 @@ class AnalyticsChartMathTest {
     fun restockStatusIsCountedPerUrgency() {
         val rows =
             listOf(
-                restockRow(daysOfCover = 0.0, shortfall = 2),
-                restockRow(daysOfCover = 3.0, shortfall = 1),
-                restockRow(daysOfCover = 20.0, shortfall = 5),
-                restockRow(daysOfCover = 200.0, shortfall = 0),
+                restockRow(daysOfCover = 0.0, issued = 2),
+                restockRow(daysOfCover = 3.0, issued = 1),
+                restockRow(daysOfCover = 20.0, issued = 5),
+                restockRow(daysOfCover = 200.0, issued = 3),
             )
 
         assertEquals(
@@ -66,7 +66,7 @@ class AnalyticsChartMathTest {
 
     private fun restockRow(
         daysOfCover: Double,
-        shortfall: Int,
+        issued: Int,
     ) = RestockRow(
         componentId = "c",
         name = "Part",
@@ -74,7 +74,7 @@ class AnalyticsChartMathTest {
         available = 1,
         total = 5,
         requested = 3,
-        shortfall = shortfall,
+        issued = issued,
         unmet = 0,
         daysOfCover = daysOfCover,
     )
