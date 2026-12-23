@@ -23,6 +23,7 @@ let laBothToken: string;
 let laNoLabsToken: string;
 let studentToken: string;
 let studentId: string;
+let studentEmail: string;
 let facultyId: string;
 
 const createdUserIds: string[] = [];
@@ -91,6 +92,7 @@ beforeAll(async () => {
   laNoLabsToken = sign(laNoLabs.id, UserRole.LA);
   studentToken = sign(student.id, UserRole.STUDENT);
   studentId = student.id;
+  studentEmail = student.email;
   facultyId = faculty.id;
 });
 
@@ -887,5 +889,74 @@ describe('GET /analytics/utilisation', () => {
       timeOut: { medianDays: null, loans: 0, byLab: [], byComponent: [] },
       lateness: { dueLoans: 0, lateLoans: 0, lateShare: null, medianDaysLate: null },
     });
+  });
+});
+
+/** Loans behind the On loan / Overdue tiles: one row per item still out, with who holds it. */
+describe('GET /analytics/loans', () => {
+  test('lists active loans with the holder, matching the On loan tile', async () => {
+    await seedSummaryFixtures();
+
+    const [loans, summary] = await Promise.all([
+      get('/analytics/loans?state=active', adminToken),
+      get('/analytics/summary', adminToken),
+    ]);
+
+    expect(loans.statusCode).toBe(200);
+    const rows = loans.json().loans as Array<Record<string, unknown>>;
+    expect(rows.map((r) => [r.componentName, r.quantity])).toEqual([
+      ['ESP32 board', 1],
+      ['Ultrasonic sensor', 2],
+    ]);
+    expect(rows[0]).toMatchObject({
+      lab: 'IoT_Lab',
+      holder: { id: studentId, email: studentEmail, role: 'STUDENT' },
+      daysOverdue: null,
+    });
+    expect(rows[0]?.issuedAt).toBeString();
+    expect(rows[0]?.dueAt).toBeString();
+    const requests = new Set(rows.map((r) => r.requestId));
+    expect(requests.size).toBe(summary.json().activeLoans);
+  });
+
+  test('lists overdue items with how late they are, matching the Overdue tile', async () => {
+    await seedSummaryFixtures();
+
+    const [loans, summary] = await Promise.all([
+      get('/analytics/loans?state=overdue', adminToken),
+      get('/analytics/summary', adminToken),
+    ]);
+
+    expect(loans.statusCode).toBe(200);
+    const rows = loans.json().loans as Array<Record<string, unknown>>;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      componentName: 'ESP32 board',
+      quantity: 4,
+      holder: { email: studentEmail },
+      daysOverdue: 40,
+    });
+    const items = rows.reduce((sum, r) => sum + (r.quantity as number), 0);
+    expect(items).toBe(summary.json().overdue.items);
+  });
+
+  test('an LA only sees loans from their own labs', async () => {
+    await seedSummaryFixtures();
+
+    const robo = await get('/analytics/loans?state=active', laRoboToken);
+    const outOfScope = await get('/analytics/loans?state=active&lab=Robo_Lab', laIotToken);
+    const none = await get('/analytics/loans?state=overdue', laNoLabsToken);
+
+    expect(robo.json().loans).toEqual([]);
+    expect(outOfScope.statusCode).toBe(404);
+    expect(none.json().loans).toEqual([]);
+  });
+
+  test('rejects an unknown state and non-staff callers', async () => {
+    const bad = await get('/analytics/loans?state=lost', adminToken);
+    const student = await get('/analytics/loans?state=active', studentToken);
+
+    expect(bad.statusCode).toBe(400);
+    expect(student.statusCode).toBe(403);
   });
 });

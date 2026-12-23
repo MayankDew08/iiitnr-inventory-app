@@ -13,9 +13,14 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import { db } from '../drizzle/db.js';
-import { component, request, requestItem } from '../drizzle/schema.js';
+import { component, request, requestItem, user } from '../drizzle/schema.js';
 import { RequestStatus } from '../utils/enums.js';
-import type { CategoryValue, LocationValue, RequestStatusValue } from '../utils/enums.js';
+import type {
+  CategoryValue,
+  LocationValue,
+  RequestStatusValue,
+  UserRoleValue,
+} from '../utils/enums.js';
 import { escapeCsvField } from '../utils/csv.js';
 import { ACTIVE_LOAN_STATUSES } from './request-expiry.js';
 
@@ -616,4 +621,90 @@ export async function getUtilisation(filters: AnalyticsFilters): Promise<Analyti
   const loans = toLoans(rows);
   const window = { from: utcMs(filters.from), to: utcMs(filters.to) };
   return { deadStock: dead, timeOut: timeOut(loans, window), lateness: lateness(loans, window) };
+}
+
+export type LoanState = 'active' | 'overdue';
+
+export interface LoanRow {
+  requestId: string;
+  componentId: string;
+  componentName: string;
+  lab: LocationValue;
+  category: CategoryValue | null;
+  /** Units of this component the holder still has. */
+  quantity: number;
+  holder: { id: string; name: string | null; email: string; role: UserRoleValue };
+  issuedAt: string | null;
+  dueAt: string | null;
+  /** Whole days past the due date; null for loans that are not overdue. */
+  daysOverdue: number | null;
+}
+
+function toIso(value: string | null): string | null {
+  return value === null ? null : new Date(utcMs(value)).toISOString();
+}
+
+/**
+ * The items behind the On loan and Overdue tiles, one row per component
+ * still held, with who holds it. Uses the same statuses and "still out"
+ * arithmetic as {@link getSummary}, so the list adds up to the tile.
+ */
+export async function getLoans(filters: AnalyticsFilters, state: LoanState): Promise<LoanRow[]> {
+  if (filters.labs.length === 0) return [];
+  const isOverdue = state === 'overdue';
+  // Expiry moves the held amount into writtenOffQuantity, so an overdue loan
+  // does not subtract it; an active loan has nothing written off.
+  const held = isOverdue
+    ? sql<number>`greatest(${requestItem.fulfilledQuantity} - ${requestItem.returnedQuantity} - ${requestItem.consumedQuantity} - ${requestItem.lostQuantity}, 0)::int`
+    : sql<number>`greatest(${requestItem.fulfilledQuantity} - ${requestItem.returnedQuantity} - ${requestItem.consumedQuantity} - ${requestItem.lostQuantity} - ${requestItem.writtenOffQuantity}, 0)::int`;
+  const stateFilter = isOverdue
+    ? and(eq(request.status, RequestStatus.EXPIRED), isNull(request.returnedAt))
+    : inArray(request.status, ON_LOAN_STATUSES);
+
+  const rows = await db
+    .select({
+      requestId: request.id,
+      componentId: component.id,
+      componentName: component.name,
+      lab: component.location,
+      category: component.category,
+      quantity: held,
+      holderId: user.id,
+      holderName: user.name,
+      holderEmail: user.email,
+      holderRole: user.role,
+      issuedAt: request.fulfilledAt,
+      dueAt: request.returnDueAt,
+    })
+    .from(request)
+    .innerJoin(requestItem, eq(requestItem.requestId, request.id))
+    .innerJoin(component, eq(component.id, requestItem.componentId))
+    .innerJoin(user, eq(user.id, request.userId))
+    .where(and(componentScope(filters), stateFilter, sql`${held} > 0`));
+
+  const now = Date.now();
+  const loans = rows.map((row): LoanRow => {
+    const due = row.dueAt === null ? null : utcMs(row.dueAt);
+    return {
+      requestId: row.requestId,
+      componentId: row.componentId,
+      componentName: row.componentName,
+      lab: row.lab as LocationValue,
+      category: (row.category as CategoryValue | null) ?? null,
+      quantity: row.quantity,
+      holder: {
+        id: row.holderId,
+        name: row.holderName,
+        email: row.holderEmail,
+        role: row.holderRole as UserRoleValue,
+      },
+      issuedAt: toIso(row.issuedAt),
+      dueAt: toIso(row.dueAt),
+      daysOverdue: isOverdue && due !== null ? Math.max(0, Math.floor((now - due) / DAY_MS)) : null,
+    };
+  });
+  // Overdue: most late first. Active: due soonest first. Then by component name.
+  const key = (loan: LoanRow) =>
+    isOverdue ? -(loan.daysOverdue ?? 0) : loan.dueAt ? Date.parse(loan.dueAt) : Infinity;
+  return loans.sort((a, b) => key(a) - key(b) || a.componentName.localeCompare(b.componentName));
 }
