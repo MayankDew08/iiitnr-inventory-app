@@ -1,4 +1,17 @@
-import { and, eq, gte, inArray, isNull, lte, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  notInArray,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import { db } from '../drizzle/db.js';
 import { component, request, requestItem } from '../drizzle/schema.js';
 import { RequestStatus } from '../utils/enums.js';
@@ -222,9 +235,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // Longer windows switch to monthly points so the line stays readable.
 const MAX_WEEKLY_WINDOW_DAYS = 183;
 
+/** Length of the filter window in days. */
+function windowDays(filters: AnalyticsFilters): number {
+  return (Date.parse(filters.to) - Date.parse(filters.from)) / DAY_MS;
+}
+
 function trendBucket(filters: AnalyticsFilters): TrendBucket {
-  const days = (Date.parse(filters.to) - Date.parse(filters.from)) / DAY_MS;
-  return days > MAX_WEEKLY_WINDOW_DAYS ? 'month' : 'week';
+  return windowDays(filters) > MAX_WEEKLY_WINDOW_DAYS ? 'month' : 'week';
 }
 
 /** Start of the UTC week (Monday, as Postgres `date_trunc('week')`) or month. */
@@ -304,12 +321,12 @@ export async function getRestock(filters: AnalyticsFilters): Promise<RestockRow[
     .groupBy(component.id)
     .having(sql`${requested} > 0`);
 
-  const windowDays = Math.max((Date.parse(filters.to) - Date.parse(filters.from)) / DAY_MS, 1);
+  const days = Math.max(windowDays(filters), 1);
   return rows
     .map((row) => ({
       ...row,
       shortfall: Math.max(row.requested - row.available, 0),
-      daysOfCover: Math.round(((row.available * windowDays) / row.requested) * 10) / 10,
+      daysOfCover: Math.round(((row.available * days) / row.requested) * 10) / 10,
     }))
     .sort(
       (x, y) =>
@@ -333,4 +350,243 @@ export function restockCsv(rows: RestockRow[]): string {
     ].join(','),
   );
   return [header, ...lines].join('\n');
+}
+
+export interface DeadStockRow {
+  componentId: string;
+  name: string;
+  lab: LocationValue;
+  category: CategoryValue | null;
+  total: number;
+  available: number;
+}
+
+export interface MedianGroup {
+  medianDays: number | null;
+  loans: number;
+}
+
+export interface AnalyticsUtilisation {
+  deadStock: DeadStockRow[];
+  /** Days from issue to return, for loans returned in the window. */
+  timeOut: MedianGroup & {
+    byLab: (MedianGroup & { lab: LocationValue })[];
+    byComponent: (MedianGroup & { componentId: string; name: string; lab: LocationValue })[];
+  };
+  /** Loans due in the window that have come back or expired. */
+  lateness: {
+    dueLoans: number;
+    lateLoans: number;
+    /** `lateLoans / dueLoans`; null when nothing was due. */
+    lateShare: number | null;
+    medianDaysLate: number | null;
+  };
+}
+
+const TOP_TIME_OUT_COMPONENTS = 10;
+
+/**
+ * Components in scope with nothing requested in the window. Components
+ * added after the window started are left out: they have not had the
+ * chance to be asked for.
+ */
+async function deadStock(filters: AnalyticsFilters): Promise<DeadStockRow[]> {
+  const requestedInWindow = db
+    .select({ id: requestItem.componentId })
+    .from(requestItem)
+    .innerJoin(request, eq(request.id, requestItem.requestId))
+    .where(inWindow(filters));
+  return db
+    .select({
+      componentId: component.id,
+      name: component.name,
+      lab: component.location,
+      category: component.category,
+      total: component.totalQuantity,
+      available: component.availableQuantity,
+    })
+    .from(component)
+    .where(
+      and(
+        componentScope(filters),
+        lte(component.createdAt, filters.from),
+        notInArray(component.id, requestedInWindow),
+      ),
+    )
+    .orderBy(desc(component.totalQuantity), component.name);
+}
+
+/** One row per (loan, component) for loans that came back or fell due in the window. */
+async function loanRows(filters: AnalyticsFilters) {
+  const returnedInWindow = and(
+    gte(request.returnedAt, filters.from),
+    lte(request.returnedAt, filters.to),
+  );
+  const dueInWindow = and(
+    gte(request.returnDueAt, filters.from),
+    lte(request.returnDueAt, filters.to),
+  );
+  return db
+    .selectDistinct({
+      requestId: request.id,
+      status: request.status,
+      fulfilledAt: request.fulfilledAt,
+      returnedAt: request.returnedAt,
+      returnDueAt: request.returnDueAt,
+      componentId: component.id,
+      name: component.name,
+      lab: component.location,
+    })
+    .from(request)
+    .innerJoin(requestItem, eq(requestItem.requestId, request.id))
+    .innerJoin(component, eq(component.id, requestItem.componentId))
+    .where(
+      and(
+        componentScope(filters),
+        isNotNull(request.fulfilledAt),
+        or(returnedInWindow, dueInWindow),
+      ),
+    );
+}
+
+/**
+ * Timestamp columns are `timestamp without time zone` in string mode, so
+ * they come back as `YYYY-MM-DD HH:MM:SS` with no zone. They hold UTC; read
+ * them as UTC, never as the server's local time.
+ */
+function utcMs(value: string): number {
+  return Date.parse(/[zZ]$|[+-]\d\d:?\d\d$/.test(value) ? value : `${value.replace(' ', 'T')}Z`);
+}
+
+interface Loan {
+  requestId: string;
+  status: RequestStatusValue;
+  fulfilledAt: number;
+  returnedAt: number | null;
+  returnDueAt: number | null;
+  componentId: string;
+  name: string;
+  lab: LocationValue;
+}
+
+function toLoans(rows: Awaited<ReturnType<typeof loanRows>>): Loan[] {
+  return rows.flatMap((row) =>
+    row.fulfilledAt === null
+      ? []
+      : [
+          {
+            ...row,
+            fulfilledAt: utcMs(row.fulfilledAt),
+            returnedAt: row.returnedAt === null ? null : utcMs(row.returnedAt),
+            returnDueAt: row.returnDueAt === null ? null : utcMs(row.returnDueAt),
+          },
+        ],
+  );
+}
+
+/** Median rounded to one decimal; null for no values. */
+function median(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  // Odd count: both sides are the middle value. Even: the two middle values.
+  const lower = sorted[sorted.length % 2 === 0 ? mid - 1 : mid] ?? 0;
+  const upper = sorted[mid] ?? 0;
+  return Math.round(((lower + upper) / 2) * 10) / 10;
+}
+
+/** Days out per loan, keyed by `key`; a loan counts once per key. */
+function groupDaysOut<K>(
+  loans: (Loan & { returnedAt: number })[],
+  key: (loan: Loan) => K,
+): Map<K, Map<string, number>> {
+  const groups = new Map<K, Map<string, number>>();
+  for (const loan of loans) {
+    const k = key(loan);
+    const days = groups.get(k) ?? new Map<string, number>();
+    days.set(loan.requestId, (loan.returnedAt - loan.fulfilledAt) / DAY_MS);
+    groups.set(k, days);
+  }
+  return groups;
+}
+
+function timeOut(loans: Loan[], window: Window): AnalyticsUtilisation['timeOut'] {
+  const returned = loans.filter(
+    (loan): loan is Loan & { returnedAt: number } =>
+      loan.returnedAt !== null && inRange(loan.returnedAt, window),
+  );
+  const summarise = (days: Map<string, number> | undefined): MedianGroup => ({
+    medianDays: median([...(days?.values() ?? [])]),
+    loans: days?.size ?? 0,
+  });
+  const byMedianDesc = (a: MedianGroup, b: MedianGroup) =>
+    (b.medianDays ?? 0) - (a.medianDays ?? 0);
+
+  const overall = groupDaysOut(returned, () => 'all').get('all');
+  const byLab = [...groupDaysOut(returned, (loan) => loan.lab)]
+    .map(([lab, days]) => ({ lab, ...summarise(days) }))
+    .sort(byMedianDesc);
+  const components = new Map(returned.map((loan) => [loan.componentId, loan]));
+  const byComponent = [...groupDaysOut(returned, (loan) => loan.componentId)]
+    .flatMap(([componentId, days]) => {
+      const loan = components.get(componentId);
+      return loan ? [{ componentId, name: loan.name, lab: loan.lab, ...summarise(days) }] : [];
+    })
+    .sort(byMedianDesc)
+    .slice(0, TOP_TIME_OUT_COMPONENTS);
+  return { ...summarise(overall), byLab, byComponent };
+}
+
+/**
+ * A loan due in the window is late if it came back after its due date, or
+ * expired and is still out. Lateness is measured up to the end of the
+ * window (or today, if sooner) whether or not the loan has come back since,
+ * so a past window's numbers do not change later.
+ */
+function lateness(loans: Loan[], window: Window): AnalyticsUtilisation['lateness'] {
+  const end = Math.min(window.to, Date.now());
+  const daysLateByLoan = new Map<string, number>();
+  for (const loan of loans) {
+    if (loan.returnDueAt === null || !inRange(loan.returnDueAt, window)) continue;
+    if (loan.returnedAt !== null) {
+      daysLateByLoan.set(
+        loan.requestId,
+        (Math.min(loan.returnedAt, end) - loan.returnDueAt) / DAY_MS,
+      );
+    } else if (loan.status === RequestStatus.EXPIRED) {
+      daysLateByLoan.set(loan.requestId, (end - loan.returnDueAt) / DAY_MS);
+    }
+  }
+  const late = [...daysLateByLoan.values()].filter((days) => days > 0);
+  const dueLoans = daysLateByLoan.size;
+  return {
+    dueLoans,
+    lateLoans: late.length,
+    lateShare: dueLoans === 0 ? null : late.length / dueLoans,
+    medianDaysLate: median(late),
+  };
+}
+
+/** The filter window as epoch milliseconds. */
+interface Window {
+  from: number;
+  to: number;
+}
+
+function inRange(at: number, window: Window): boolean {
+  return at >= window.from && at <= window.to;
+}
+
+export async function getUtilisation(filters: AnalyticsFilters): Promise<AnalyticsUtilisation> {
+  if (filters.labs.length === 0) {
+    return {
+      deadStock: [],
+      timeOut: { medianDays: null, loans: 0, byLab: [], byComponent: [] },
+      lateness: { dueLoans: 0, lateLoans: 0, lateShare: null, medianDaysLate: null },
+    };
+  }
+  const [dead, rows] = await Promise.all([deadStock(filters), loanRows(filters)]);
+  const loans = toLoans(rows);
+  const window = { from: utcMs(filters.from), to: utcMs(filters.to) };
+  return { deadStock: dead, timeOut: timeOut(loans, window), lateness: lateness(loans, window) };
 }

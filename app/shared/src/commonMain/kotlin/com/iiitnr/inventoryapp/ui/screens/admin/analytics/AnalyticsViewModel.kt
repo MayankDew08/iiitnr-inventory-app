@@ -10,6 +10,7 @@ import com.iiitnr.inventoryapp.data.models.AnalyticsDemand
 import com.iiitnr.inventoryapp.data.models.AnalyticsQuery
 import com.iiitnr.inventoryapp.data.models.AnalyticsRange
 import com.iiitnr.inventoryapp.data.models.AnalyticsSummary
+import com.iiitnr.inventoryapp.data.models.AnalyticsUtilisation
 import com.iiitnr.inventoryapp.data.models.AppError
 import com.iiitnr.inventoryapp.data.models.ComponentCategory
 import com.iiitnr.inventoryapp.data.models.ComponentLocation
@@ -52,6 +53,8 @@ class AnalyticsViewModel(
     /** Ranked by the backend (fewest days of cover first); never re-sorted here. */
     var restock by mutableStateOf<List<RestockRow>>(emptyList())
         private set
+    var utilisation by mutableStateOf<AnalyticsUtilisation?>(null)
+        private set
     var isLoading by mutableStateOf(false)
         private set
     var errorMessage by mutableStateOf<String?>(null)
@@ -92,18 +95,23 @@ class AnalyticsViewModel(
             category = category?.label,
         )
 
-    /** Fetches the restock CSV for the current filters; [onResult] gets null on failure. */
+    /** Fetches the restock CSV for the current filters. */
     @Suppress("TooGenericExceptionCaught")
-    fun exportRestockCsv(onResult: (String?) -> Unit) {
+    fun exportRestockCsv(onResult: (CsvExport) -> Unit) {
         viewModelScope.launch {
-            val csv =
+            val result =
                 try {
-                    tokenManager.token.first()?.let { api.exportRestockCsv(it, query()) }
+                    val token = tokenManager.token.first()
+                    if (token == null) {
+                        CsvExport.Failed("No authentication token")
+                    } else {
+                        CsvExport.Ready(api.exportRestockCsv(token, query()))
+                    }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
-                    null
+                    CsvExport.Failed(e.toAppError().message)
                 }
-            onResult(csv)
+            onResult(result)
         }
     }
 
@@ -128,9 +136,11 @@ class AnalyticsViewModel(
                             val summaryResult = async { api.getSummary(token, query) }
                             val demandResult = async { api.getDemand(token, query) }
                             val restockResult = async { api.getRestock(token, query) }
+                            val utilisationResult = async { api.getUtilisation(token, query) }
                             summary = summaryResult.await()
                             demand = demandResult.await()
                             restock = restockResult.await().components
+                            utilisation = utilisationResult.await()
                         }
                         labOptions = summary?.scopeLabs.orEmpty().mapNotNull(ComponentLocation::fromRaw)
                     }
@@ -140,6 +150,7 @@ class AnalyticsViewModel(
                     summary = null
                     demand = null
                     restock = emptyList()
+                    utilisation = null
                     val appError = e.toAppError()
                     // Unauthorized is handled globally by the login redirect.
                     if (appError !is AppError.Unauthorized) errorMessage = appError.message
@@ -149,4 +160,15 @@ class AnalyticsViewModel(
                 }
             }
     }
+}
+
+/** Outcome of asking the backend for a CSV export. */
+sealed interface CsvExport {
+    data class Ready(
+        val csv: String,
+    ) : CsvExport
+
+    data class Failed(
+        val message: String,
+    ) : CsvExport
 }

@@ -39,6 +39,7 @@ import com.iiitnr.inventoryapp.data.models.AnalyticsDemand
 import com.iiitnr.inventoryapp.data.models.ComponentLocation
 import com.iiitnr.inventoryapp.data.models.DemandTrend
 import com.iiitnr.inventoryapp.data.models.RestockRow
+import com.iiitnr.inventoryapp.data.models.TrendBucket
 import com.iiitnr.inventoryapp.ui.components.common.handCursor
 import com.iiitnr.inventoryapp.ui.theme.inventoryColors
 
@@ -211,7 +212,11 @@ private fun TrendCard(
     trend: DemandTrend,
     modifier: Modifier,
 ) {
-    val perLabel = if (trend.bucket == "month") "month" else "week"
+    val perLabel =
+        when (trend.bucket) {
+            TrendBucket.MONTH -> "month"
+            TrendBucket.WEEK -> "week"
+        }
     SectionCard("Requests over time", modifier, subtitle = "Units requested per $perLabel") {
         val points = trend.points
         val max = points.maxOfOrNull { it.requested } ?: 0
@@ -320,10 +325,10 @@ private fun ExportCsvButton(
 private fun RestockRowItem(row: RestockRow) {
     val colors = MaterialTheme.inventoryColors
     val coverColor =
-        when {
-            row.daysOfCover < URGENT_COVER_DAYS -> colors.danger
-            row.shortfall > 0 -> colors.warning
-            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        when (coverUrgency(row)) {
+            CoverUrgency.URGENT -> colors.danger
+            CoverUrgency.SHORT -> colors.warning
+            CoverUrgency.OK -> MaterialTheme.colorScheme.onSurfaceVariant
         }
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -352,11 +357,3 @@ private fun RestockRowItem(row: RestockRow) {
         )
     }
 }
-
-private fun restockDetail(row: RestockRow): String =
-    buildString {
-        append(ComponentLocation.labelOf(row.lab))
-        append(" · ${row.available} of ${row.total} on the shelf · ${row.requested} requested")
-        if (row.shortfall > 0) append(" · ${row.shortfall} short")
-        if (row.unmet > 0) append(" · ${row.unmet} not handed over")
-    }

@@ -127,14 +127,15 @@ private fun rememberRestockExport(
         save?.let {
             {
                 isExporting = true
-                viewModel.exportRestockCsv { csv ->
+                viewModel.exportRestockCsv { result ->
                     isExporting = false
-                    val saved = csv != null && it(csv)
-                    scope.launch {
-                        snackbarHostState.showSnackbar(
-                            if (saved) "Exported restock.csv" else "Failed to export restock.csv",
-                        )
-                    }
+                    val message =
+                        when (result) {
+                            is CsvExport.Failed -> "Failed to export restock.csv: ${result.message}"
+                            is CsvExport.Ready ->
+                                if (it(result.csv)) "Exported restock.csv" else "Failed to save restock.csv"
+                        }
+                    scope.launch { snackbarHostState.showSnackbar(message) }
                 }
             }
         }
@@ -162,13 +163,14 @@ private fun AnalyticsBody(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(2.dp))
             }
             SummaryCards(summary = summary, isCompact = isCompact)
+            viewModel.demand?.let { DemandSection(demand = it, isCompact = isCompact) }
             RestockSection(
                 rows = viewModel.restock,
                 canExport = onExportRestock != null,
                 isExporting = isExporting,
                 onExport = { onExportRestock?.invoke() },
             )
-            viewModel.demand?.let { DemandSection(demand = it, isCompact = isCompact) }
+            viewModel.utilisation?.let { UtilisationSection(utilisation = it, isCompact = isCompact) }
         }
     }
 }

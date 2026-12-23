@@ -1,6 +1,9 @@
 package com.iiitnr.inventoryapp.ui.screens.admin.analytics
 
-private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+import com.iiitnr.inventoryapp.data.models.ComponentLocation
+import com.iiitnr.inventoryapp.data.models.RestockRow
+import com.iiitnr.inventoryapp.data.models.TrendBucket
+import kotlinx.datetime.LocalDate
 
 /**
  * Axis label for a trend point starting on [start] (`YYYY-MM-DD`):
@@ -9,16 +12,17 @@ private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Au
  */
 fun trendLabel(
     start: String,
-    bucket: String,
+    bucket: TrendBucket,
 ): String {
-    val parts = start.split("-")
-    val year = parts.getOrNull(0)
-    val month = parts.getOrNull(1)?.toIntOrNull()?.let { MONTHS.getOrNull(it - 1) }
-    val day = parts.getOrNull(2)?.toIntOrNull()
-    return when {
-        year == null || month == null || day == null -> start
-        bucket == "month" -> "$month $year"
-        else -> "$day $month"
+    val date = runCatching { LocalDate.parse(start) }.getOrNull() ?: return start
+    val month =
+        date.month.name
+            .lowercase()
+            .replaceFirstChar { it.uppercase() }
+            .take(3)
+    return when (bucket) {
+        TrendBucket.MONTH -> "$month ${date.year}"
+        TrendBucket.WEEK -> "${date.day} $month"
     }
 }
 
@@ -41,3 +45,42 @@ fun coverLabel(daysOfCover: Double): String =
 
 /** Below this many days of cover a component is flagged as urgent in the restock list. */
 const val URGENT_COVER_DAYS = 7.0
+
+/** How worried the restock list should look about one component. */
+enum class CoverUrgency {
+    /** Under [URGENT_COVER_DAYS] of stock left. */
+    URGENT,
+
+    /** Enough for a while, but below what was asked for in the period. */
+    SHORT,
+    OK,
+}
+
+fun coverUrgency(row: RestockRow): CoverUrgency =
+    when {
+        row.daysOfCover < URGENT_COVER_DAYS -> CoverUrgency.URGENT
+        row.shortfall > 0 -> CoverUrgency.SHORT
+        else -> CoverUrgency.OK
+    }
+
+/** Second line of a restock row: where it is, what is left and what is missing. */
+fun restockDetail(row: RestockRow): String =
+    buildString {
+        append(ComponentLocation.labelOf(row.lab))
+        row.category?.let { append(" · $it") }
+        append(" · ${row.available} of ${row.total} on the shelf · ${row.requested} requested")
+        if (row.shortfall > 0) append(" · ${row.shortfall} short")
+        if (row.unmet > 0) append(" · ${row.unmet} not handed over")
+    }
+
+/** "4.5 days", "1 day", or "—" when there is nothing to measure. */
+fun daysLabel(days: Double?): String =
+    when {
+        days == null -> "—"
+        days == 1.0 -> "1 day"
+        days % 1.0 == 0.0 -> "${days.toInt()} days"
+        else -> "${(days * 10).toInt() / 10.0} days"
+    }
+
+/** "50%" for 0.5; "—" when nothing was due. Rounded to the nearest whole percent. */
+fun percentLabel(share: Double?): String = share?.let { "${(it * 100 + 0.5).toInt()}%" } ?: "—"

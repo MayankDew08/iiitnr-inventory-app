@@ -665,3 +665,175 @@ describe('GET /analytics/restock', () => {
     expect(res.statusCode).toBe(403);
   });
 });
+
+/**
+ * Utilisation fixtures over 1–30 Nov 2026. Loans (days out / days late):
+ * L1 Probe 4 / on time, L2 Probe 10 / 3 late, L3 Gripper (Robo) 2 / on time,
+ * L4 Probe expired and never returned, due 24 Nov: 6 days late by 30 Nov.
+ */
+const NOV = (day: number) => `2026-11-${String(day).padStart(2, '0')}T00:00:00.000Z`;
+const UTILISATION_WINDOW = `from=${NOV(1)}&to=${NOV(30)}`;
+
+async function seedUtilisationFixtures() {
+  const established = '2026-10-01T00:00:00.000Z';
+  const probe = await createComponent({ name: 'Probe', totalQuantity: 5, createdAt: established });
+  const dusty = await createComponent({
+    name: 'Dusty kit',
+    totalQuantity: 8,
+    category: ComponentCategory.Others,
+    createdAt: established,
+  });
+  // Added mid-window: too new to call dead.
+  await createComponent({ name: 'Fresh kit', totalQuantity: 4, createdAt: NOV(15) });
+  const gripper = await createComponent({
+    name: 'Gripper',
+    totalQuantity: 2,
+    location: Location.Robo_Lab,
+    createdAt: established,
+  });
+  const roboArm = await createComponent({
+    name: 'Robo arm',
+    totalQuantity: 3,
+    location: Location.Robo_Lab,
+    createdAt: established,
+  });
+  if (!probe || !dusty || !gripper || !roboArm) throw new Error('fixture components not created');
+  const loan = (
+    componentId: string,
+    dates: { fulfilled: number; due: number; returned?: number },
+    status: 'RETURNED' | 'EXPIRED',
+  ) =>
+    createRequest({
+      userId: studentId,
+      targetFacultyId: facultyId,
+      projectTitle: 'Utilisation',
+      status,
+      createdAt: NOV(dates.fulfilled),
+      fulfilledAt: NOV(dates.fulfilled),
+      returnDueAt: NOV(dates.due),
+      returnedAt: dates.returned === undefined ? undefined : NOV(dates.returned),
+      items: [
+        {
+          componentId,
+          quantity: 1,
+          fulfilledQuantity: 1,
+          returnedQuantity: dates.returned === undefined ? 0 : 1,
+          writtenOffQuantity: dates.returned === undefined ? 1 : 0,
+        },
+      ],
+    });
+  await loan(probe.id, { fulfilled: 2, due: 9, returned: 6 }, 'RETURNED');
+  await loan(probe.id, { fulfilled: 3, due: 10, returned: 13 }, 'EXPIRED');
+  await loan(gripper.id, { fulfilled: 5, due: 12, returned: 7 }, 'RETURNED');
+  await loan(probe.id, { fulfilled: 10, due: 24 }, 'EXPIRED');
+  return { probe, dusty, gripper, roboArm };
+}
+
+describe('GET /analytics/utilisation', () => {
+  test('lists dead stock: established components nobody asked for in the window', async () => {
+    const { dusty, roboArm } = await seedUtilisationFixtures();
+
+    const res = await get(`/analytics/utilisation?${UTILISATION_WINDOW}`, adminToken);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json().deadStock).toEqual([
+      {
+        componentId: dusty.id,
+        name: 'Dusty kit',
+        lab: Location.IoT_Lab,
+        category: ComponentCategory.Others,
+        total: 8,
+        available: 8,
+      },
+      {
+        componentId: roboArm.id,
+        name: 'Robo arm',
+        lab: Location.Robo_Lab,
+        category: null,
+        total: 3,
+        available: 3,
+      },
+    ]);
+  });
+
+  test('reports the median time out for loans returned in the window, by lab and component', async () => {
+    const { probe, gripper } = await seedUtilisationFixtures();
+
+    const res = await get(`/analytics/utilisation?${UTILISATION_WINDOW}`, adminToken);
+
+    expect(res.json().timeOut).toEqual({
+      medianDays: 4,
+      loans: 3,
+      byLab: [
+        { lab: Location.IoT_Lab, medianDays: 7, loans: 2 },
+        { lab: Location.Robo_Lab, medianDays: 2, loans: 1 },
+      ],
+      byComponent: [
+        { componentId: probe.id, name: 'Probe', lab: Location.IoT_Lab, medianDays: 7, loans: 2 },
+        {
+          componentId: gripper.id,
+          name: 'Gripper',
+          lab: Location.Robo_Lab,
+          medianDays: 2,
+          loans: 1,
+        },
+      ],
+    });
+  });
+
+  test('counts late returns and expired loans still out as late', async () => {
+    await seedUtilisationFixtures();
+
+    const res = await get(`/analytics/utilisation?${UTILISATION_WINDOW}`, adminToken);
+
+    expect(res.json().lateness).toEqual({
+      dueLoans: 4,
+      lateLoans: 2,
+      lateShare: 0.5,
+      medianDaysLate: 4.5,
+    });
+  });
+
+  test('an LA only sees utilisation for their own labs', async () => {
+    const { dusty } = await seedUtilisationFixtures();
+
+    const res = await get(`/analytics/utilisation?${UTILISATION_WINDOW}`, laIotToken);
+
+    const body = res.json();
+    expect(body.deadStock.map((c: { componentId: string }) => c.componentId)).toEqual([dusty.id]);
+    expect(body.timeOut.byLab).toEqual([{ lab: Location.IoT_Lab, medianDays: 7, loans: 2 }]);
+    expect(body.lateness.dueLoans).toBe(3);
+    expect(body.lateness.lateLoans).toBe(2);
+  });
+
+  test('a loan returned at the very start of the window counts', async () => {
+    const part = await createComponent({ name: 'Edge part', totalQuantity: 1 });
+    if (!part) throw new Error('fixture component not created');
+    await createRequest({
+      userId: studentId,
+      targetFacultyId: facultyId,
+      projectTitle: 'Edge',
+      status: 'RETURNED',
+      createdAt: '2026-10-28T00:00:00.000Z',
+      fulfilledAt: '2026-10-29T00:00:00.000Z',
+      returnDueAt: NOV(1),
+      returnedAt: NOV(1),
+      items: [{ componentId: part.id, quantity: 1, fulfilledQuantity: 1, returnedQuantity: 1 }],
+    });
+
+    const res = await get(`/analytics/utilisation?${UTILISATION_WINDOW}`, adminToken);
+
+    expect(res.json().timeOut).toMatchObject({ medianDays: 3, loans: 1 });
+    expect(res.json().lateness).toMatchObject({ dueLoans: 1, lateLoans: 0 });
+  });
+
+  test('an empty window has no medians rather than zeros', async () => {
+    const res = await get(`/analytics/utilisation?${UTILISATION_WINDOW}`, adminToken);
+
+    expect(res.json()).toEqual({
+      deadStock: [],
+      timeOut: { medianDays: null, loans: 0, byLab: [], byComponent: [] },
+      lateness: { dueLoans: 0, lateLoans: 0, lateShare: null, medianDaysLate: null },
+    });
+  });
+});

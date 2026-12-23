@@ -1,5 +1,6 @@
 package com.iiitnr.inventoryapp.data.models
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /** Date windows the dashboard offers; the backend accepts any `from`. */
@@ -53,9 +54,17 @@ data class TrendPoint(
 )
 
 @Serializable
+enum class TrendBucket {
+    @SerialName("week")
+    WEEK,
+
+    @SerialName("month")
+    MONTH,
+}
+
+@Serializable
 data class DemandTrend(
-    /** `week` or `month`. */
-    val bucket: String,
+    val bucket: TrendBucket,
     val points: List<TrendPoint>,
 )
 
@@ -100,4 +109,56 @@ data class RestockRow(
 @Serializable
 data class RestockResponse(
     val components: List<RestockRow>,
+)
+
+@Serializable
+data class DeadStockRow(
+    val componentId: String,
+    val name: String,
+    val lab: String,
+    val category: String? = null,
+    val total: Int,
+    val available: Int,
+)
+
+@Serializable
+data class LabTimeOut(
+    val lab: String,
+    val medianDays: Double? = null,
+    val loans: Int,
+)
+
+@Serializable
+data class ComponentTimeOut(
+    val componentId: String,
+    val name: String,
+    val lab: String,
+    val medianDays: Double? = null,
+    val loans: Int,
+)
+
+/** Days from issue to return, for loans returned in the window. */
+@Serializable
+data class TimeOut(
+    val medianDays: Double? = null,
+    val loans: Int,
+    val byLab: List<LabTimeOut>,
+    val byComponent: List<ComponentTimeOut>,
+)
+
+/** Loans due in the window that have come back or expired. */
+@Serializable
+data class Lateness(
+    val dueLoans: Int,
+    val lateLoans: Int,
+    /** `lateLoans / dueLoans`; null when nothing was due. */
+    val lateShare: Double? = null,
+    val medianDaysLate: Double? = null,
+)
+
+@Serializable
+data class AnalyticsUtilisation(
+    val deadStock: List<DeadStockRow>,
+    val timeOut: TimeOut,
+    val lateness: Lateness,
 )

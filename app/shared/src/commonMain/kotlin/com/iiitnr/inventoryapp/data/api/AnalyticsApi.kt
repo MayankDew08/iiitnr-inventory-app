@@ -3,6 +3,7 @@ package com.iiitnr.inventoryapp.data.api
 import com.iiitnr.inventoryapp.data.models.AnalyticsDemand
 import com.iiitnr.inventoryapp.data.models.AnalyticsQuery
 import com.iiitnr.inventoryapp.data.models.AnalyticsSummary
+import com.iiitnr.inventoryapp.data.models.AnalyticsUtilisation
 import com.iiitnr.inventoryapp.data.models.RestockResponse
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -41,6 +42,16 @@ open class AnalyticsApi(
     ): RestockResponse =
         client
             .get("$baseUrl/analytics/restock") {
+                bearer(token)
+                applyAnalyticsQuery(query)
+            }.body()
+
+    open suspend fun getUtilisation(
+        token: String,
+        query: AnalyticsQuery,
+    ): AnalyticsUtilisation =
+        client
+            .get("$baseUrl/analytics/utilisation") {
                 bearer(token)
                 applyAnalyticsQuery(query)
             }.body()

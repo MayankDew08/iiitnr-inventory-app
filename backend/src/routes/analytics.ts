@@ -4,6 +4,7 @@ import {
   getDemand,
   getRestock,
   getSummary,
+  getUtilisation,
   restockCsv,
   type AnalyticsFilters,
 } from '../services/AnalyticsService.js';
@@ -80,6 +81,9 @@ const analyticsRoutes: FastifyPluginCallback = (app, _opts, done) => {
       .header('Content-Disposition', 'attachment; filename="restock.csv"')
       .send(csv);
   });
+  app.get('/utilisation', { preHandler: requireAdminOrLA }, async (req) =>
+    getUtilisation(await parseAnalyticsFilters(req)),
+  );
   done();
 };
 

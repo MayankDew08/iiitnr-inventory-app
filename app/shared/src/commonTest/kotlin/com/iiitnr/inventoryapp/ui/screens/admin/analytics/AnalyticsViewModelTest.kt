@@ -5,13 +5,17 @@ import com.iiitnr.inventoryapp.data.models.AnalyticsDemand
 import com.iiitnr.inventoryapp.data.models.AnalyticsQuery
 import com.iiitnr.inventoryapp.data.models.AnalyticsRange
 import com.iiitnr.inventoryapp.data.models.AnalyticsSummary
+import com.iiitnr.inventoryapp.data.models.AnalyticsUtilisation
 import com.iiitnr.inventoryapp.data.models.ComponentCategory
 import com.iiitnr.inventoryapp.data.models.ComponentDemand
 import com.iiitnr.inventoryapp.data.models.ComponentLocation
 import com.iiitnr.inventoryapp.data.models.DemandTrend
+import com.iiitnr.inventoryapp.data.models.Lateness
 import com.iiitnr.inventoryapp.data.models.OverdueSummary
 import com.iiitnr.inventoryapp.data.models.RestockResponse
 import com.iiitnr.inventoryapp.data.models.RestockRow
+import com.iiitnr.inventoryapp.data.models.TimeOut
+import com.iiitnr.inventoryapp.data.models.TrendBucket
 import com.iiitnr.inventoryapp.data.models.TrendPoint
 import com.iiitnr.inventoryapp.data.storage.TokenManager
 import io.ktor.client.HttpClient
@@ -148,22 +152,33 @@ class AnalyticsViewModelTest {
     fun exportsTheRestockCsvForTheCurrentFilters() {
         val viewModel = viewModel()
         viewModel.selectLab(ComponentLocation.IOT_LAB)
-        var exported: String? = null
+        var exported: CsvExport? = null
 
         viewModel.exportRestockCsv { exported = it }
 
-        assertEquals("csv-for-IoT_Lab", exported)
+        assertEquals(CsvExport.Ready("csv-for-IoT_Lab"), exported)
     }
 
     @Test
-    fun aFailedExportReportsNothingToSave() {
+    fun aFailedExportSaysWhyInsteadOfSaving() {
         val viewModel = viewModel()
         api.failCsvWith = IllegalStateException("boom")
-        var exported: String? = "untouched"
+        var exported: CsvExport? = null
 
         viewModel.exportRestockCsv { exported = it }
 
-        assertNull(exported)
+        val failure = exported as? CsvExport.Failed
+        assertEquals(false, failure?.message.isNullOrBlank())
+    }
+
+    @Test
+    fun loadsUtilisationForTheSameFilters() {
+        val viewModel = viewModel()
+
+        viewModel.selectRange(AnalyticsRange.LAST_90_DAYS)
+
+        assertEquals(api.queries, api.utilisationQueries)
+        assertEquals(0.5, viewModel.utilisation?.lateness?.lateShare)
     }
 
     private class FakeTokenManager : TokenManager {
@@ -185,6 +200,20 @@ class AnalyticsViewModelTest {
         var failWith: Throwable? = null
         val demandQueries = mutableListOf<AnalyticsQuery>()
         val restockQueries = mutableListOf<AnalyticsQuery>()
+        val utilisationQueries = mutableListOf<AnalyticsQuery>()
+
+        override suspend fun getUtilisation(
+            token: String,
+            query: AnalyticsQuery,
+        ): AnalyticsUtilisation {
+            utilisationQueries += query
+            return AnalyticsUtilisation(
+                deadStock = emptyList(),
+                timeOut = TimeOut(medianDays = 4.0, loans = 3, byLab = emptyList(), byComponent = emptyList()),
+                lateness = Lateness(dueLoans = 4, lateLoans = 2, lateShare = 0.5, medianDaysLate = 4.5),
+            )
+        }
+
         var restock: List<RestockRow> = emptyList()
         var failCsvWith: Throwable? = null
 
@@ -247,7 +276,11 @@ private fun demand() =
                     requested = 7,
                 ),
             ),
-        trend = DemandTrend(bucket = "week", points = listOf(TrendPoint(start = "2026-11-02", requested = 7))),
+        trend =
+            DemandTrend(
+                bucket = TrendBucket.WEEK,
+                points = listOf(TrendPoint(start = "2026-11-02", requested = 7)),
+            ),
         byCategory = emptyList(),
         byLab = emptyList(),
     )
