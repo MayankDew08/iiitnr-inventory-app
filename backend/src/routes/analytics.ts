@@ -8,7 +8,6 @@ import {
   getUtilisation,
   restockCsv,
   type AnalyticsFilters,
-  type LoanState,
 } from '../services/AnalyticsService.js';
 import { getLabScopeForRole, toLabValue } from '../services/lab-scope.js';
 import { categoryValues } from '../utils/enums.js';
@@ -88,7 +87,7 @@ const analyticsRoutes: FastifyPluginCallback = (app, _opts, done) => {
     if (state !== 'active' && state !== 'overdue') {
       throw new BadRequestError('state must be active or overdue');
     }
-    return { loans: await getLoans(await parseAnalyticsFilters(req), state as LoanState) };
+    return { loans: await getLoans(await parseAnalyticsFilters(req), state) };
   });
   app.get('/utilisation', { preHandler: requireAdminOrLA }, async (req) =>
     getUtilisation(await parseAnalyticsFilters(req)),

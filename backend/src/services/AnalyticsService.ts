@@ -54,6 +54,27 @@ const ON_LOAN_STATUSES: RequestStatusValue[] = [
   RequestStatus.REQUESTED_RENEW,
 ];
 
+export type LoanState = 'active' | 'overdue';
+
+/**
+ * Units of an item still in the holder's hands. Expiry moves what was held
+ * into writtenOffQuantity, so an overdue loan does not subtract it; an
+ * active loan has nothing written off. Shared by the tiles and the lists so
+ * they always agree.
+ */
+function heldQuantity(state: LoanState): SQL<number> {
+  return state === 'overdue'
+    ? sql<number>`greatest(${requestItem.fulfilledQuantity} - ${requestItem.returnedQuantity} - ${requestItem.consumedQuantity} - ${requestItem.lostQuantity}, 0)::int`
+    : sql<number>`greatest(${requestItem.fulfilledQuantity} - ${requestItem.returnedQuantity} - ${requestItem.consumedQuantity} - ${requestItem.lostQuantity} - ${requestItem.writtenOffQuantity}, 0)::int`;
+}
+
+/** Requests whose items count as on loan (or overdue), held or not. */
+function loanStatus(state: LoanState): SQL {
+  return state === 'overdue'
+    ? (and(eq(request.status, RequestStatus.EXPIRED), isNull(request.returnedAt)) as SQL)
+    : inArray(request.status, ON_LOAN_STATUSES);
+}
+
 function componentScope(filters: AnalyticsFilters): SQL {
   const conditions = [inArray(component.location, filters.labs)];
   if (filters.category) conditions.push(eq(component.category, filters.category));
@@ -75,9 +96,7 @@ async function countRequests(filters: AnalyticsFilters, where: SQL): Promise<num
 }
 
 async function overdue(filters: AnalyticsFilters): Promise<AnalyticsSummary['overdue']> {
-  // Still out = issued minus everything that came back or was accounted for.
-  // Expiry moves the held amount into writtenOffQuantity, so it is not subtracted.
-  const held = sql`greatest(${requestItem.fulfilledQuantity} - ${requestItem.returnedQuantity} - ${requestItem.consumedQuantity} - ${requestItem.lostQuantity}, 0)`;
+  const held = heldQuantity('overdue');
   const [row] = await db
     .select({
       items: sql<number>`coalesce(sum(${held}), 0)::int`,
@@ -86,13 +105,7 @@ async function overdue(filters: AnalyticsFilters): Promise<AnalyticsSummary['ove
     .from(request)
     .innerJoin(requestItem, eq(requestItem.requestId, request.id))
     .innerJoin(component, eq(component.id, requestItem.componentId))
-    .where(
-      and(
-        componentScope(filters),
-        eq(request.status, RequestStatus.EXPIRED),
-        isNull(request.returnedAt),
-      ),
-    );
+    .where(and(componentScope(filters), loanStatus('overdue'), sql`${held} > 0`));
   return { items: row?.items ?? 0, requests: row?.requests ?? 0 };
 }
 
@@ -135,7 +148,7 @@ export async function getSummary(filters: AnalyticsFilters): Promise<AnalyticsSu
   }
   const [pendingApproval, activeLoans, overdueStats, lowStock] = await Promise.all([
     countRequests(filters, eq(request.status, RequestStatus.PENDING)),
-    countRequests(filters, inArray(request.status, ON_LOAN_STATUSES)),
+    countRequests(filters, and(loanStatus('active'), sql`${heldQuantity('active')} > 0`) as SQL),
     overdue(filters),
     lowStockCount(filters),
   ]);
@@ -623,8 +636,6 @@ export async function getUtilisation(filters: AnalyticsFilters): Promise<Analyti
   return { deadStock: dead, timeOut: timeOut(loans, window), lateness: lateness(loans, window) };
 }
 
-export type LoanState = 'active' | 'overdue';
-
 export interface LoanRow {
   requestId: string;
   componentId: string;
@@ -652,14 +663,7 @@ function toIso(value: string | null): string | null {
 export async function getLoans(filters: AnalyticsFilters, state: LoanState): Promise<LoanRow[]> {
   if (filters.labs.length === 0) return [];
   const isOverdue = state === 'overdue';
-  // Expiry moves the held amount into writtenOffQuantity, so an overdue loan
-  // does not subtract it; an active loan has nothing written off.
-  const held = isOverdue
-    ? sql<number>`greatest(${requestItem.fulfilledQuantity} - ${requestItem.returnedQuantity} - ${requestItem.consumedQuantity} - ${requestItem.lostQuantity}, 0)::int`
-    : sql<number>`greatest(${requestItem.fulfilledQuantity} - ${requestItem.returnedQuantity} - ${requestItem.consumedQuantity} - ${requestItem.lostQuantity} - ${requestItem.writtenOffQuantity}, 0)::int`;
-  const stateFilter = isOverdue
-    ? and(eq(request.status, RequestStatus.EXPIRED), isNull(request.returnedAt))
-    : inArray(request.status, ON_LOAN_STATUSES);
+  const held = heldQuantity(state);
 
   const rows = await db
     .select({
@@ -680,7 +684,7 @@ export async function getLoans(filters: AnalyticsFilters, state: LoanState): Pro
     .innerJoin(requestItem, eq(requestItem.requestId, request.id))
     .innerJoin(component, eq(component.id, requestItem.componentId))
     .innerJoin(user, eq(user.id, request.userId))
-    .where(and(componentScope(filters), stateFilter, sql`${held} > 0`));
+    .where(and(componentScope(filters), loanStatus(state), sql`${held} > 0`));
 
   const now = Date.now();
   const loans = rows.map((row): LoanRow => {

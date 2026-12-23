@@ -940,6 +940,44 @@ describe('GET /analytics/loans', () => {
     expect(items).toBe(summary.json().overdue.items);
   });
 
+  test('a request with nothing left in hand counts on neither the tile nor the list', async () => {
+    const board = await createComponent({
+      name: 'Spare board',
+      totalQuantity: 5,
+      availableQuantity: 5,
+      location: Location.IoT_Lab,
+    });
+    if (!board) throw new Error('fixture component not created');
+    const base = { userId: studentId, targetFacultyId: facultyId, projectTitle: 'Analytics' };
+    // Still marked issued, but everything has come back.
+    await createRequest({
+      ...base,
+      status: 'ISSUED',
+      createdAt: daysAgo(3),
+      fulfilledAt: daysAgo(3),
+      returnDueAt: daysAgo(-5),
+      items: [{ componentId: board.id, quantity: 2, fulfilledQuantity: 2, returnedQuantity: 2 }],
+    });
+    // Expired, but the one unit was consumed rather than kept.
+    await createRequest({
+      ...base,
+      status: 'EXPIRED',
+      createdAt: daysAgo(20),
+      fulfilledAt: daysAgo(20),
+      returnDueAt: daysAgo(10),
+      items: [{ componentId: board.id, quantity: 1, fulfilledQuantity: 1, consumedQuantity: 1 }],
+    });
+
+    const summary = (await get('/analytics/summary', adminToken)).json();
+    const active = (await get('/analytics/loans?state=active', adminToken)).json().loans;
+    const late = (await get('/analytics/loans?state=overdue', adminToken)).json().loans;
+
+    expect(summary.activeLoans).toBe(0);
+    expect(summary.overdue).toEqual({ items: 0, requests: 0 });
+    expect(active).toEqual([]);
+    expect(late).toEqual([]);
+  });
+
   test('an LA only sees loans from their own labs', async () => {
     await seedSummaryFixtures();
 

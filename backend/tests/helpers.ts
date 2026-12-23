@@ -91,6 +91,7 @@ export async function createRequest(data: {
     quantity: number;
     fulfilledQuantity?: number;
     returnedQuantity?: number;
+    consumedQuantity?: number;
     writtenOffQuantity?: number;
   }[];
 }) {
@@ -133,6 +134,7 @@ export async function createRequest(data: {
       quantity: item.quantity,
       fulfilledQuantity: item.fulfilledQuantity ?? 0,
       returnedQuantity: item.returnedQuantity ?? 0,
+      consumedQuantity: item.consumedQuantity ?? 0,
       writtenOffQuantity: item.writtenOffQuantity ?? 0,
       createdAt: n,
       updatedAt: n,
