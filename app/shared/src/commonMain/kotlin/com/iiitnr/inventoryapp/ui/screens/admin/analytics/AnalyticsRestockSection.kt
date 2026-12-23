@@ -173,8 +173,8 @@ internal fun RestockRowItem(row: RestockRow) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            // How much of this period's demand the shelf could cover.
-            MiniBar(value = row.available, max = row.requested, color = color, modifier = Modifier.fillMaxWidth())
+            // How much of this period's issued demand the shelf could cover.
+            MiniBar(value = row.available, max = row.issued, color = color, modifier = Modifier.fillMaxWidth())
             Text(
                 text = stockLine(row),
                 style = MaterialTheme.typography.labelSmall,

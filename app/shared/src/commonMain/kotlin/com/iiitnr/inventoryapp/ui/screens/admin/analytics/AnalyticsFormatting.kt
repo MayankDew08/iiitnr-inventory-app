@@ -1,5 +1,6 @@
 package com.iiitnr.inventoryapp.ui.screens.admin.analytics
 
+import com.iiitnr.inventoryapp.data.models.ComponentLocation
 import com.iiitnr.inventoryapp.data.models.RestockRow
 import com.iiitnr.inventoryapp.data.models.TrendBucket
 import kotlinx.datetime.LocalDate
@@ -45,12 +46,20 @@ fun coverLabel(daysOfCover: Double): String =
 /** Below this many days of cover a component is flagged as urgent in the restock list. */
 const val URGENT_COVER_DAYS = 7.0
 
+/**
+ * Below this many days of cover (and at least [URGENT_COVER_DAYS]) a
+ * component reads as short, not yet urgent. Matches the backend's
+ * LOW_STOCK_COVER_DAYS constant, so the dashboard's Low stock tile counts
+ * exactly the components this list marks SHORT or URGENT.
+ */
+const val LOW_STOCK_COVER_DAYS = 30.0
+
 /** How worried the restock list should look about one component. */
 enum class CoverUrgency {
     /** Under [URGENT_COVER_DAYS] of stock left. */
     URGENT,
 
-    /** Enough for a while, but below what was asked for in the period. */
+    /** Under [LOW_STOCK_COVER_DAYS] of stock left, but not yet urgent. */
     SHORT,
     OK,
 }
@@ -58,15 +67,14 @@ enum class CoverUrgency {
 fun coverUrgency(row: RestockRow): CoverUrgency =
     when {
         row.daysOfCover < URGENT_COVER_DAYS -> CoverUrgency.URGENT
-        row.shortfall > 0 -> CoverUrgency.SHORT
+        row.daysOfCover < LOW_STOCK_COVER_DAYS -> CoverUrgency.SHORT
         else -> CoverUrgency.OK
     }
 
-/** Under a restock row's gauge: what is left on the shelf and what is missing. */
+/** Under a restock row's gauge: what is left on the shelf and what moved. */
 fun stockLine(row: RestockRow): String =
     buildString {
-        append("${row.available} of ${row.total} left · ${row.requested} asked")
-        if (row.shortfall > 0) append(" · ${row.shortfall} short")
+        append("${row.available} of ${row.total} left · ${row.issued} issued this period")
         if (row.unmet > 0) append(" · ${row.unmet} not handed over")
     }
 
@@ -81,3 +89,41 @@ fun daysLabel(days: Double?): String =
 
 /** "50%" for 0.5; "—" when nothing was due. Rounded to the nearest whole percent. */
 fun percentLabel(share: Double?): String = share?.let { "${(it * 100 + 0.5).toInt()}%" } ?: "—"
+
+private val CSV_SPECIAL_CHARS = charArrayOf(',', '"', '\n', '\r')
+private const val CSV_QUOTE = '"'
+
+/** Mirrors the backend's CSV escaping: quote a field holding a comma, quote, or newline. */
+private fun escapeCsvField(value: String?): String {
+    if (value == null) return ""
+    return if (value.none { it in CSV_SPECIAL_CHARS }) {
+        value
+    } else {
+        val escaped = value.replace(CSV_QUOTE.toString(), "$CSV_QUOTE$CSV_QUOTE")
+        "$CSV_QUOTE$escaped$CSV_QUOTE"
+    }
+}
+
+/**
+ * The given restock rows as CSV, in the backend's column order. Built from
+ * whatever rows are passed in — e.g. only the ones a filtered page is
+ * showing — so a download always matches what is on screen.
+ */
+fun restockCsv(rows: List<RestockRow>): String {
+    val header = "Component,Lab,Category,Available,Total,Requested,Issued,Unmet,Days of cover"
+    val lines =
+        rows.map { row ->
+            listOf(
+                escapeCsvField(row.name),
+                escapeCsvField(ComponentLocation.labelOf(row.lab)),
+                escapeCsvField(row.category),
+                row.available.toString(),
+                row.total.toString(),
+                row.requested.toString(),
+                row.issued.toString(),
+                row.unmet.toString(),
+                row.daysOfCover.toString(),
+            ).joinToString(",")
+        }
+    return (listOf(header) + lines).joinToString("\n")
+}

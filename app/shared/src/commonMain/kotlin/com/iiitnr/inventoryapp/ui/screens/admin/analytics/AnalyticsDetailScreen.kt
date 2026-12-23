@@ -166,7 +166,7 @@ private fun LowStockList(
             label = "components short",
             color = if (rows.isEmpty()) MaterialTheme.colorScheme.onSurface else MaterialTheme.inventoryColors.warning,
         )
-        Headline(value = rows.sumOf { it.shortfall }.toString(), label = "units short of demand")
+        Headline(value = rows.sumOf { it.unmet }.toString(), label = "units not handed over")
     }
     if (rows.isEmpty()) {
         EmptyNote(

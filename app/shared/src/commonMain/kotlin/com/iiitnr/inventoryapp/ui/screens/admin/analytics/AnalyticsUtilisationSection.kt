@@ -135,7 +135,7 @@ private fun DeadStockCard(rows: List<DeadStockRow>) {
             return@SectionCard
         }
         Headline(
-            value = rows.sumOf { it.total }.toString(),
+            value = rows.sumOf { it.available }.toString(),
             label = "idle units across ${rows.size} components",
             color = MaterialTheme.inventoryColors.neutral,
         )

@@ -98,10 +98,10 @@ data class RestockRow(
     val category: String? = null,
     val available: Int,
     val total: Int,
-    /** Units requested in the window, any outcome. */
+    /** Units requested in the window, any outcome. Context only — never drives urgency. */
     val requested: Int,
-    /** How far the shelf is below that demand. */
-    val shortfall: Int,
+    /** Units actually issued in the window. Drives daysOfCover and low-stock urgency. */
+    val issued: Int,
     /** Units asked for on issued requests but never handed over. */
     val unmet: Int,
     /** Days the shelf lasts at the window's average daily demand. */
