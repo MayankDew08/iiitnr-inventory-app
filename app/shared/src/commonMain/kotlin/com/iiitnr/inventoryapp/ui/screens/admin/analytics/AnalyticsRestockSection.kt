@@ -41,7 +41,7 @@ import com.iiitnr.inventoryapp.ui.theme.inventoryColors
 private const val RESTOCK_ROWS_SHOWN = 12
 
 @Composable
-private fun urgencyColor(urgency: CoverUrgency): Color {
+internal fun urgencyColor(urgency: CoverUrgency): Color {
     val colors = MaterialTheme.inventoryColors
     return when (urgency) {
         CoverUrgency.URGENT -> colors.danger
@@ -89,7 +89,7 @@ internal fun RestockSection(
 
 /** Urgent / Short / OK pills with counts; tapping one shows only that group, tapping it again shows all. */
 @Composable
-private fun UrgencyFilter(
+internal fun UrgencyFilter(
     counts: Map<CoverUrgency, Int>,
     selected: CoverUrgency?,
     onSelect: (CoverUrgency) -> Unit,
@@ -152,7 +152,7 @@ private fun ExportCsvButton(
 }
 
 @Composable
-private fun RestockRowItem(row: RestockRow) {
+internal fun RestockRowItem(row: RestockRow) {
     val urgency = coverUrgency(row)
     val color = urgencyColor(urgency)
     Row(

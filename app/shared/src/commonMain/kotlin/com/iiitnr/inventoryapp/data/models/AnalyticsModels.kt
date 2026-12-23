@@ -166,3 +166,41 @@ data class AnalyticsUtilisation(
     val timeOut: TimeOut,
     val lateness: Lateness,
 )
+
+/** Which loans a drill-down list shows, as the backend's `state` parameter. */
+enum class LoanState(
+    val apiValue: String,
+) {
+    ACTIVE("active"),
+    OVERDUE("overdue"),
+}
+
+@Serializable
+data class LoanHolder(
+    val id: String,
+    val name: String? = null,
+    val email: String,
+    val role: String,
+)
+
+/** One component still held on one request, and who holds it. */
+@Serializable
+data class LoanRow(
+    val requestId: String,
+    val componentId: String,
+    val componentName: String,
+    val lab: String,
+    val category: String? = null,
+    /** Units still out. */
+    val quantity: Int,
+    val holder: LoanHolder,
+    val issuedAt: String? = null,
+    val dueAt: String? = null,
+    /** Whole days past due; null unless the loan is overdue. */
+    val daysOverdue: Int? = null,
+)
+
+@Serializable
+data class LoansResponse(
+    val loans: List<LoanRow>,
+)

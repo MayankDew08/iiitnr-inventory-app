@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.TrendingDown
 import androidx.compose.material.icons.outlined.HourglassTop
 import androidx.compose.material.icons.outlined.Inventory2
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.iiitnr.inventoryapp.data.models.AnalyticsSummary
+import com.iiitnr.inventoryapp.ui.components.common.handCursor
 import com.iiitnr.inventoryapp.ui.theme.LocalIsDarkTheme
 import com.iiitnr.inventoryapp.ui.theme.inventoryColors
 
@@ -39,6 +41,8 @@ private class Kpi(
     val accent: Color,
     /** Tint the whole tile: only when the number needs attention. */
     val alert: Boolean,
+    /** The page this tile opens; null means the Requests screen (Pending). */
+    val opens: AnalyticsDetail?,
 )
 
 /** The four headline numbers: 4 in a row on wide screens, 2×2 on phones. */
@@ -46,6 +50,7 @@ private class Kpi(
 internal fun KpiTiles(
     summary: AnalyticsSummary,
     isCompact: Boolean,
+    onOpen: (AnalyticsDetail?) -> Unit,
 ) {
     val colors = MaterialTheme.inventoryColors
     val kpis =
@@ -57,8 +62,17 @@ internal fun KpiTiles(
                 Icons.Outlined.HourglassTop,
                 colors.pending,
                 false,
+                opens = null,
             ),
-            Kpi("On loan", summary.activeLoans, "requests out now", Icons.Outlined.Inventory2, colors.info, false),
+            Kpi(
+                "On loan",
+                summary.activeLoans,
+                "requests out now",
+                Icons.Outlined.Inventory2,
+                colors.info,
+                false,
+                AnalyticsDetail.ON_LOAN,
+            ),
             Kpi(
                 "Overdue",
                 summary.overdue.items,
@@ -66,6 +80,7 @@ internal fun KpiTiles(
                 Icons.Outlined.WarningAmber,
                 colors.danger,
                 summary.overdue.items > 0,
+                AnalyticsDetail.OVERDUE,
             ),
             Kpi(
                 "Low stock",
@@ -74,12 +89,13 @@ internal fun KpiTiles(
                 Icons.AutoMirrored.Outlined.TrendingDown,
                 colors.warning,
                 summary.lowStock > 0,
+                AnalyticsDetail.LOW_STOCK,
             ),
         )
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         kpis.chunked(if (isCompact) 2 else 4).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { KpiTile(it, Modifier.weight(1f)) }
+                row.forEach { kpi -> KpiTile(kpi, onClick = { onOpen(kpi.opens) }, modifier = Modifier.weight(1f)) }
             }
         }
     }
@@ -88,6 +104,7 @@ internal fun KpiTiles(
 @Composable
 private fun KpiTile(
     kpi: Kpi,
+    onClick: () -> Unit,
     modifier: Modifier,
 ) {
     val surface = MaterialTheme.colorScheme.surfaceContainerLow
@@ -97,7 +114,8 @@ private fun KpiTile(
     val border = if (kpi.alert) kpi.accent.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant
     val valueColor = if (kpi.alert) kpi.accent else MaterialTheme.colorScheme.onSurface
     Card(
-        modifier = modifier,
+        onClick = onClick,
+        modifier = modifier.handCursor(),
         colors = CardDefaults.cardColors(containerColor = container),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = BorderStroke(1.dp, border),
@@ -109,6 +127,14 @@ private fun KpiTile(
                     text = kpi.title,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                // Says "this opens something" without another line of text.
+                Icon(
+                    Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    contentDescription = "Open ${kpi.title}",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
                 )
             }
             Column {

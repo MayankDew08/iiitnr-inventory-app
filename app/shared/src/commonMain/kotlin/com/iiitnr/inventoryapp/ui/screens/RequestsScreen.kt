@@ -78,9 +78,14 @@ fun RequestsScreen(
     onNavigateToNotifications: () -> Unit = {},
     onExportCsv: ((String) -> Boolean)? = null,
     demoRequestId: String? = null,
+    initialStatusFilter: RequestFilterOption? = null,
     viewModel: RequestsViewModel = koinViewModel(),
     notificationsViewModel: NotificationsViewModel = koinViewModel(),
 ) {
+    // Opened from a dashboard tile (e.g. Pending): start on that status.
+    LaunchedEffect(initialStatusFilter) {
+        initialStatusFilter?.let { viewModel.statusFilter = setOf(it) }
+    }
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val dialogState = remember { RequestsDialogState() }

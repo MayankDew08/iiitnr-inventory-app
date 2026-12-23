@@ -40,6 +40,7 @@ import com.iiitnr.inventoryapp.data.storage.whatsNewEntriesToShow
 import com.iiitnr.inventoryapp.ui.components.common.WhatsNewDialog
 import com.iiitnr.inventoryapp.ui.components.demo.DemoBanner
 import com.iiitnr.inventoryapp.ui.components.demo.DemoRoleSwitchDialog
+import com.iiitnr.inventoryapp.ui.components.requests.RequestFilterOption
 import com.iiitnr.inventoryapp.ui.screens.AboutScreen
 import com.iiitnr.inventoryapp.ui.screens.AuditLogScreen
 import com.iiitnr.inventoryapp.ui.screens.ComponentsScreen
@@ -53,7 +54,12 @@ import com.iiitnr.inventoryapp.ui.screens.ProfileScreen
 import com.iiitnr.inventoryapp.ui.screens.RegisterScreen
 import com.iiitnr.inventoryapp.ui.screens.RequestsScreen
 import com.iiitnr.inventoryapp.ui.screens.UserManagementScreen
+import com.iiitnr.inventoryapp.ui.screens.admin.analytics.ANALYTICS_DETAIL_ROUTE
+import com.iiitnr.inventoryapp.ui.screens.admin.analytics.AnalyticsDetailScreen
 import com.iiitnr.inventoryapp.ui.screens.admin.analytics.AnalyticsScreen
+import com.iiitnr.inventoryapp.ui.screens.admin.analytics.analyticsDetailFrom
+import com.iiitnr.inventoryapp.ui.screens.admin.analytics.analyticsDetailRoute
+import com.iiitnr.inventoryapp.ui.screens.admin.analytics.dashboardFiltersFrom
 import com.iiitnr.inventoryapp.ui.screens.admin.payment.PaymentVerificationDetailScreen
 import com.iiitnr.inventoryapp.ui.screens.admin.payment.PaymentVerificationsScreen
 import com.iiitnr.inventoryapp.ui.screens.payment.PaymentScreen
@@ -269,7 +275,37 @@ fun App(
                                 AnalyticsScreen(
                                     onNavigateBack = { navController.popBackStack() },
                                     onExportCsv = onExportRestockCsv,
+                                    onOpenPending = { navController.navigate("requests?status=PENDING") },
+                                    onOpenDetail = { detail, filters ->
+                                        navController.navigate(analyticsDetailRoute(detail, filters))
+                                    },
                                 )
+                            }
+                            composable(
+                                route = ANALYTICS_DETAIL_ROUTE,
+                                arguments =
+                                    listOf("detail", "range", "lab", "category").map { name ->
+                                        navArgument(name) {
+                                            type = NavType.StringType
+                                            nullable = name != "detail"
+                                            if (name != "detail") defaultValue = null
+                                        }
+                                    },
+                            ) { backStackEntry ->
+                                val args = backStackEntry.arguments
+                                val detail = analyticsDetailFrom(args?.read { getStringOrNull("detail") })
+                                if (detail != null) {
+                                    AnalyticsDetailScreen(
+                                        detail = detail,
+                                        filters =
+                                            dashboardFiltersFrom(
+                                                range = args?.read { getStringOrNull("range") },
+                                                lab = args?.read { getStringOrNull("lab") },
+                                                category = args?.read { getStringOrNull("category") },
+                                            ),
+                                        onNavigateBack = { navController.popBackStack() },
+                                    )
+                                }
                             }
                             composable("fines_admin") {
                                 FinesAdminScreen(
@@ -329,12 +365,24 @@ fun App(
                                     },
                                 )
                             }
-                            composable("requests") {
+                            composable(
+                                route = "requests?status={status}",
+                                arguments =
+                                    listOf(
+                                        navArgument("status") {
+                                            type = NavType.StringType
+                                            nullable = true
+                                            defaultValue = null
+                                        },
+                                    ),
+                            ) { backStackEntry ->
+                                val status = backStackEntry.arguments?.read { getStringOrNull("status") }
                                 RequestsScreen(
                                     onNavigateBack = { navController.popBackStack() },
                                     onNavigateToNotifications = { navController.navigate("notifications") },
                                     onExportCsv = onExportRequestsCsv,
                                     demoRequestId = demoController.status?.readyRequestId,
+                                    initialStatusFilter = RequestFilterOption.entries.firstOrNull { it.name == status },
                                 )
                             }
                             composable("audit_log") {

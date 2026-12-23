@@ -7,7 +7,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.iiitnr.inventoryapp.data.api.AnalyticsApi
 import com.iiitnr.inventoryapp.data.models.AnalyticsDemand
-import com.iiitnr.inventoryapp.data.models.AnalyticsQuery
 import com.iiitnr.inventoryapp.data.models.AnalyticsRange
 import com.iiitnr.inventoryapp.data.models.AnalyticsSummary
 import com.iiitnr.inventoryapp.data.models.AnalyticsUtilisation
@@ -25,7 +24,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
-import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 /**
@@ -88,12 +86,10 @@ class AnalyticsViewModel(
         load()
     }
 
-    private fun query() =
-        AnalyticsQuery(
-            from = (now() - range.days.days).toString(),
-            lab = lab?.apiValue,
-            category = category?.label,
-        )
+    /** The current filters, to carry into a tile's detail page. */
+    val filters: DashboardFilters get() = DashboardFilters(range, lab, category)
+
+    private fun query() = filters.toQuery(now())
 
     /** Fetches the restock CSV for the current filters. */
     @Suppress("TooGenericExceptionCaught")

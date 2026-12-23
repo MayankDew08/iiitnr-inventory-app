@@ -53,6 +53,8 @@ import org.koin.compose.viewmodel.koinViewModel
 fun AnalyticsScreen(
     onNavigateBack: () -> Unit,
     onExportCsv: ((String) -> Boolean)? = null,
+    onOpenPending: () -> Unit = {},
+    onOpenDetail: (AnalyticsDetail, DashboardFilters) -> Unit = { _, _ -> },
     viewModel: AnalyticsViewModel = koinViewModel(),
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -94,6 +96,9 @@ fun AnalyticsScreen(
                         isCompact = isCompact,
                         onExportRestock = export.run,
                         isExporting = export.isExporting,
+                        onOpenTile = { detail ->
+                            if (detail == null) onOpenPending() else onOpenDetail(detail, viewModel.filters)
+                        },
                     )
                 }
             }
@@ -140,6 +145,7 @@ private fun AnalyticsBody(
     isCompact: Boolean,
     onExportRestock: (() -> Unit)?,
     isExporting: Boolean,
+    onOpenTile: (AnalyticsDetail?) -> Unit,
 ) {
     val summary = viewModel.summary
     val error = viewModel.errorMessage
@@ -154,7 +160,7 @@ private fun AnalyticsBody(
             if (viewModel.isLoading) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(2.dp))
             }
-            KpiTiles(summary = summary, isCompact = isCompact)
+            KpiTiles(summary = summary, isCompact = isCompact, onOpen = onOpenTile)
             viewModel.demand?.let {
                 GroupLabel("Demand")
                 DemandSection(demand = it, isCompact = isCompact)

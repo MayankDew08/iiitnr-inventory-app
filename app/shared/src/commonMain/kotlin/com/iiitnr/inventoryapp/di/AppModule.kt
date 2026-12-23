@@ -18,6 +18,7 @@ import com.iiitnr.inventoryapp.ui.screens.NotificationsViewModel
 import com.iiitnr.inventoryapp.ui.screens.ProfileViewModel
 import com.iiitnr.inventoryapp.ui.screens.RequestsViewModel
 import com.iiitnr.inventoryapp.ui.screens.UserManagementViewModel
+import com.iiitnr.inventoryapp.ui.screens.admin.analytics.AnalyticsDetailViewModel
 import com.iiitnr.inventoryapp.ui.screens.admin.analytics.AnalyticsViewModel
 import com.iiitnr.inventoryapp.ui.screens.admin.payment.PaymentVerificationDetailViewModel
 import com.iiitnr.inventoryapp.ui.screens.admin.payment.PaymentVerificationsViewModel
@@ -67,6 +68,7 @@ val viewModelModule =
         viewModel { PaymentViewModel(get(), get(), get(), get()) }
         viewModel { PaymentVerificationsViewModel(get(), get()) }
         viewModel { AnalyticsViewModel(get(), get()) }
+        viewModel { AnalyticsDetailViewModel(get(), get()) }
         viewModel { (paymentId: String) ->
             PaymentVerificationDetailViewModel(paymentId, get(), get())
         }

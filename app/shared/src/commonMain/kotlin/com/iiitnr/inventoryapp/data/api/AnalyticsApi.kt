@@ -4,6 +4,9 @@ import com.iiitnr.inventoryapp.data.models.AnalyticsDemand
 import com.iiitnr.inventoryapp.data.models.AnalyticsQuery
 import com.iiitnr.inventoryapp.data.models.AnalyticsSummary
 import com.iiitnr.inventoryapp.data.models.AnalyticsUtilisation
+import com.iiitnr.inventoryapp.data.models.LoanRow
+import com.iiitnr.inventoryapp.data.models.LoanState
+import com.iiitnr.inventoryapp.data.models.LoansResponse
 import com.iiitnr.inventoryapp.data.models.RestockResponse
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -55,6 +58,23 @@ open class AnalyticsApi(
                 bearer(token)
                 applyAnalyticsQuery(query)
             }.body()
+
+    /**
+     * The loans behind the On loan / Overdue tiles, one row per component
+     * still held. Ranked by the backend: most late (or due soonest) first.
+     */
+    open suspend fun getLoans(
+        token: String,
+        state: LoanState,
+        query: AnalyticsQuery,
+    ): List<LoanRow> =
+        client
+            .get("$baseUrl/analytics/loans") {
+                bearer(token)
+                parameter("state", state.apiValue)
+                applyAnalyticsQuery(query)
+            }.body<LoansResponse>()
+            .loans
 
     /** The restock list as CSV text, ranked exactly as [getRestock]. */
     open suspend fun exportRestockCsv(
