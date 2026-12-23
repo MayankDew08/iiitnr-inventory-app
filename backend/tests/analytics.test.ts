@@ -13,6 +13,12 @@ import {
   Location,
   UserRole,
 } from './helpers.js';
+import {
+  createRequest as createRequestViaService,
+  issueRequestTransaction,
+  returnRequestTransaction,
+  updatePendingRequestStatusTransaction,
+} from '../src/services/RequestService.js';
 
 let app: Awaited<ReturnType<typeof buildApp>>;
 
@@ -98,11 +104,12 @@ beforeAll(async () => {
 
 /** Two IoT components with activity, one Robo component with one pending request. */
 async function seedSummaryFixtures() {
-  // IoT sensor: 2 available, 5 requested in the last 30 days -> low stock.
+  // IoT sensor: 1 available, 2 actually issued in the last 30 days (plus 3
+  // still pending, which is not restock pressure on its own) -> low stock.
   const sensor = await createComponent({
     name: 'Ultrasonic sensor',
     totalQuantity: 10,
-    availableQuantity: 2,
+    availableQuantity: 1,
     category: ComponentCategory.Sensors,
     location: Location.IoT_Lab,
   });
@@ -113,7 +120,10 @@ async function seedSummaryFixtures() {
     availableQuantity: 10,
     location: Location.IoT_Lab,
   });
-  // Robo motor: out of stock, and one is asked for below -> low.
+  // Robo motor: out of stock, but only a pending request below -> not low;
+  // nothing was actually issued, so it has no measured burn rate (a known
+  // gap documented separately: true unmet demand needs persisted
+  // failed/partial attempts, which this does not have).
   const motor = await createComponent({
     name: 'Servo motor',
     totalQuantity: 5,
@@ -197,8 +207,9 @@ describe('GET /analytics/summary', () => {
       pendingApproval: 2,
       activeLoans: 1,
       overdue: { items: 4, requests: 1 },
-      // Sensor (2 left, 5 asked) and the motor (0 left, 1 asked).
-      lowStock: 2,
+      // Only the sensor (1 left, 2 actually issued): the motor's only
+      // request is pending, so it has no measured burn rate.
+      lowStock: 1,
     });
   });
 
@@ -219,7 +230,9 @@ describe('GET /analytics/summary', () => {
       pendingApproval: 1,
       activeLoans: 0,
       overdue: { items: 0, requests: 0 },
-      lowStock: 1,
+      // The motor was never actually issued in the window, so it has no
+      // burn rate to be low on.
+      lowStock: 0,
     });
   });
 
@@ -228,7 +241,7 @@ describe('GET /analytics/summary', () => {
 
     const res = await get('/analytics/summary?lab=Robo_Lab', adminToken);
 
-    expect(res.json()).toMatchObject({ pendingApproval: 1, activeLoans: 0, lowStock: 1 });
+    expect(res.json()).toMatchObject({ pendingApproval: 1, activeLoans: 0, lowStock: 0 });
   });
 
   test('an LA asking for a lab outside their scope gets 404', async () => {
@@ -270,6 +283,12 @@ describe('GET /analytics/summary', () => {
 
     expect(badCategory.statusCode).toBe(400);
     expect(inverted.statusCode).toBe(400);
+  });
+
+  test('rejects a window stretching back to an unbounded date', async () => {
+    const res = await get('/analytics/summary?from=0001-01-01', adminToken);
+
+    expect(res.statusCode).toBe(400);
   });
 
   test('reports the labs the caller may filter by, even when filtered', async () => {
@@ -357,7 +376,7 @@ describe('GET /analytics/summary', () => {
 
     expect(both.json()).toMatchObject({
       pendingApproval: 1,
-      lowStock: 1,
+      lowStock: 0,
       scopeLabs: [Location.Robo_Lab, Location.VLSI_Lab],
     });
     expect(vlsi.json()).toMatchObject({ pendingApproval: 0, lowStock: 0 });
@@ -567,29 +586,30 @@ describe('GET /analytics/demand', () => {
 
 /** Restock fixtures, all IoT, default 30-day window. */
 async function seedRestockFixtures() {
-  // A: 2 left, 6 asked for -> 0.2/day -> 10 days of cover, 4 short.
+  // A: 2 left, 8 actually issued this window (plus 2 still pending, which
+  // is not restock pressure on its own) -> 7.5 days of cover.
   const a = await createComponent({
     name: 'Alpha sensor',
     totalQuantity: 10,
     availableQuantity: 2,
     category: ComponentCategory.Sensors,
   });
-  // B: 20 left, 3 asked for -> 0.1/day -> 200 days of cover.
+  // B: 20 left, only ever a pending request -> no burn rate -> not on the list.
   const b = await createComponent({ name: 'Beta board', totalQuantity: 20, availableQuantity: 20 });
-  // C: none left, 2 asked for -> 0 days of cover, 2 short.
+  // C: none left, 1 of 2 asked for actually issued -> 0 days of cover, 1 unmet.
   const c = await createComponent({ name: 'Gamma relay', totalQuantity: 5, availableQuantity: 0 });
   // D: plenty, never asked for -> not on the list.
   await createComponent({ name: 'Delta spare', totalQuantity: 50, availableQuantity: 50 });
   if (!a || !b || !c) throw new Error('fixture components not created');
   const base = { userId: studentId, targetFacultyId: facultyId, projectTitle: 'Restock' };
-  // A: issued 1 of 4 (3 unmet) + a pending 2 (not unmet: never issued).
   await createRequest({
     ...base,
-    status: 'PARTIALLY_ISSUED',
+    status: 'ISSUED',
     createdAt: daysAgo(6),
     fulfilledAt: daysAgo(5),
-    items: [{ componentId: a.id, quantity: 4, fulfilledQuantity: 1 }],
+    items: [{ componentId: a.id, quantity: 8, fulfilledQuantity: 8 }],
   });
+  // Still pending: counts toward "requested" context only, never toward issued.
   await createRequest({
     ...base,
     status: 'PENDING',
@@ -602,19 +622,19 @@ async function seedRestockFixtures() {
     createdAt: daysAgo(3),
     items: [{ componentId: b.id, quantity: 3 }],
   });
-  // C: issued with nothing on the shelf -> 2 unmet.
+  // C: issued 1 of 2 asked for -> 1 unmet.
   await createRequest({
     ...base,
-    status: 'ISSUED',
+    status: 'PARTIALLY_ISSUED',
     createdAt: daysAgo(8),
     fulfilledAt: daysAgo(7),
-    items: [{ componentId: c.id, quantity: 2, fulfilledQuantity: 0 }],
+    items: [{ componentId: c.id, quantity: 2, fulfilledQuantity: 1 }],
   });
   return { a, b, c };
 }
 
 describe('GET /analytics/restock', () => {
-  test('ranks components with demand by days of cover, fewest first', async () => {
+  test('ranks components actually issued by days of cover, fewest first; pending-only demand carries no restock pressure', async () => {
     const { a, b, c } = await seedRestockFixtures();
 
     const res = await get('/analytics/restock', adminToken);
@@ -629,8 +649,8 @@ describe('GET /analytics/restock', () => {
         available: 0,
         total: 5,
         requested: 2,
-        shortfall: 2,
-        unmet: 2,
+        issued: 1,
+        unmet: 1,
         daysOfCover: 0,
       },
       {
@@ -640,24 +660,16 @@ describe('GET /analytics/restock', () => {
         category: ComponentCategory.Sensors,
         available: 2,
         total: 10,
-        requested: 6,
-        shortfall: 4,
-        unmet: 3,
-        daysOfCover: 10,
-      },
-      {
-        componentId: b.id,
-        name: 'Beta board',
-        lab: Location.IoT_Lab,
-        category: null,
-        available: 20,
-        total: 20,
-        requested: 3,
-        shortfall: 0,
+        requested: 10,
+        issued: 8,
         unmet: 0,
-        daysOfCover: 200,
+        daysOfCover: 7.5,
       },
     ]);
+    // B was only ever pending, so it has no burn rate and is left off the list.
+    expect(
+      res.json().components.map((row: { componentId: string }) => row.componentId),
+    ).not.toContain(b.id);
   });
 
   test('an LA outside the lab sees an empty list', async () => {
@@ -677,10 +689,9 @@ describe('GET /analytics/restock', () => {
     expect(res.headers['content-type']).toContain('text/csv');
     expect(res.headers['content-disposition']).toContain('restock.csv');
     expect(res.body.split('\n')).toEqual([
-      'Component,Lab,Category,Available,Total,Requested,Shortfall,Unmet,Days of cover',
-      'Gamma relay,IoT Lab,,0,5,2,2,2,0',
-      'Alpha sensor,IoT Lab,Sensors,2,10,6,4,3,10',
-      'Beta board,IoT Lab,,20,20,3,0,0,200',
+      'Component,Lab,Category,Available,Total,Requested,Issued,Unmet,Days of cover',
+      'Gamma relay,IoT Lab,,0,5,2,1,1,0',
+      'Alpha sensor,IoT Lab,Sensors,2,10,10,8,0,7.5',
     ]);
   });
 
@@ -996,5 +1007,61 @@ describe('GET /analytics/loans', () => {
 
     expect(bad.statusCode).toBe(400);
     expect(student.statusCode).toBe(403);
+  });
+});
+
+// Every other fixture in this file inserts rows directly, bypassing the
+// reservation model entirely — which is how the restock/low-stock bug this
+// suite exists to catch slipped through in the first place. This one drives
+// the real request lifecycle (submit -> approve -> issue -> return) and
+// checks the dashboard against whatever stock that lifecycle actually left.
+describe('restock numbers follow the real request lifecycle', () => {
+  test('reflects the stock the real service actually reserves, issues and returns', async () => {
+    const part = await createComponent({
+      name: 'Multimeter',
+      totalQuantity: 10,
+      availableQuantity: 10,
+      category: ComponentCategory.Others,
+      location: Location.IoT_Lab,
+    });
+    if (!part) throw new Error('fixture component not created');
+
+    // Submitting reserves stock immediately, same as the live app.
+    const requestId = await createRequestViaService(studentId, facultyId, 'Lifecycle', [
+      { componentId: part.id, quantity: 9 },
+    ]);
+    // Still PENDING: nothing has been issued, so there is no burn rate yet.
+    expect((await get('/analytics/restock', adminToken)).json().components).toEqual([]);
+
+    await updatePendingRequestStatusTransaction({ id: requestId }, 'APPROVED');
+    await issueRequestTransaction({ id: requestId });
+
+    expect((await get('/analytics/restock', adminToken)).json().components).toEqual([
+      expect.objectContaining({
+        componentId: part.id,
+        available: 1,
+        requested: 9,
+        issued: 9,
+        unmet: 0,
+        daysOfCover: 3.3,
+      }),
+    ]);
+    expect((await get('/analytics/summary', adminToken)).json().lowStock).toBe(1);
+
+    await returnRequestTransaction({ id: requestId }, [
+      { componentId: part.id, quantity: 9, outcome: 'RETURNED' },
+    ]);
+
+    expect((await get('/analytics/restock', adminToken)).json().components).toEqual([
+      expect.objectContaining({
+        componentId: part.id,
+        available: 10,
+        issued: 9,
+        daysOfCover: 33.3,
+      }),
+    ]);
+    // Back on the shelf: no longer low stock, even though "issued" still
+    // remembers that 9 were handed out in this window.
+    expect((await get('/analytics/summary', adminToken)).json().lowStock).toBe(0);
   });
 });
