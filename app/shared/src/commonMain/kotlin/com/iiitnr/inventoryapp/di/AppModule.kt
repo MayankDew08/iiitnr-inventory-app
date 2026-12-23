@@ -18,6 +18,7 @@ import com.iiitnr.inventoryapp.ui.screens.NotificationsViewModel
 import com.iiitnr.inventoryapp.ui.screens.ProfileViewModel
 import com.iiitnr.inventoryapp.ui.screens.RequestsViewModel
 import com.iiitnr.inventoryapp.ui.screens.UserManagementViewModel
+import com.iiitnr.inventoryapp.ui.screens.admin.analytics.AnalyticsViewModel
 import com.iiitnr.inventoryapp.ui.screens.admin.payment.PaymentVerificationDetailViewModel
 import com.iiitnr.inventoryapp.ui.screens.admin.payment.PaymentVerificationsViewModel
 import com.iiitnr.inventoryapp.ui.screens.payment.PaymentViewModel
@@ -40,6 +41,7 @@ val apiModule =
         single { ApiClient.userApiService }
         single { ApiClient.versionApiService }
         single { ApiClient.paymentApi }
+        single { ApiClient.analyticsApi }
         single { createIntentLauncher() }
         single<ProofPicker> { DefaultProofPicker() }
     }
@@ -64,6 +66,7 @@ val viewModelModule =
         viewModel { FinesAdminStudentDetailViewModel(get(), get()) }
         viewModel { PaymentViewModel(get(), get(), get(), get()) }
         viewModel { PaymentVerificationsViewModel(get(), get()) }
+        viewModel { AnalyticsViewModel(get(), get()) }
         viewModel { (paymentId: String) ->
             PaymentVerificationDetailViewModel(paymentId, get(), get())
         }

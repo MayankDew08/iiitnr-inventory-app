@@ -38,6 +38,12 @@ val WideContentWidth = 1280.dp
  */
 val NarrowContentWidth = 900.dp
 
+/**
+ * Width cap for a filter field (dropdown) that sits in a row of filters on
+ * `Medium` / `Expanded` screens, e.g. the Analytics lab and category filters.
+ */
+val FilterFieldWidth = 280.dp
+
 /** Resolves the current [ScreenWidthClass] from the constraints of this scope. */
 @Composable
 fun BoxWithConstraintsScope.screenWidthClass(): ScreenWidthClass =

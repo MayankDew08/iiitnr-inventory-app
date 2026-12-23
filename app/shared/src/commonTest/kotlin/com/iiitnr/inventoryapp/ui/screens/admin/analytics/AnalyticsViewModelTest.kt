@@ -1,0 +1,140 @@
+package com.iiitnr.inventoryapp.ui.screens.admin.analytics
+
+import com.iiitnr.inventoryapp.data.api.AnalyticsApi
+import com.iiitnr.inventoryapp.data.models.AnalyticsQuery
+import com.iiitnr.inventoryapp.data.models.AnalyticsRange
+import com.iiitnr.inventoryapp.data.models.AnalyticsSummary
+import com.iiitnr.inventoryapp.data.models.ComponentCategory
+import com.iiitnr.inventoryapp.data.models.ComponentLocation
+import com.iiitnr.inventoryapp.data.models.OverdueSummary
+import com.iiitnr.inventoryapp.data.storage.TokenManager
+import io.ktor.client.HttpClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.time.Instant
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AnalyticsViewModelTest {
+    private lateinit var api: FakeAnalyticsApi
+    private val now = Instant.parse("2026-12-23T10:00:00Z")
+
+    @BeforeTest
+    fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        api = FakeAnalyticsApi()
+    }
+
+    @AfterTest
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    private fun viewModel() = AnalyticsViewModel(FakeTokenManager(), api, now = { now })
+
+    @Test
+    fun loadsTheLast30DaysForAllLabsOnInit() {
+        val viewModel = viewModel()
+
+        assertEquals(AnalyticsQuery(from = "2026-11-23T10:00:00Z", lab = null, category = null), api.queries.single())
+        assertEquals(3, viewModel.summary?.pendingApproval)
+        assertFalse(viewModel.isLoading)
+        assertNull(viewModel.errorMessage)
+    }
+
+    @Test
+    fun exposesTheLabsTheBackendSaysAreInScope() {
+        api.summary = summary(scopeLabs = listOf("IoT_Lab"))
+
+        val viewModel = viewModel()
+
+        assertEquals(listOf(ComponentLocation.IOT_LAB), viewModel.labOptions)
+    }
+
+    @Test
+    fun changingAFilterRefetchesWithThatFilter() {
+        val viewModel = viewModel()
+
+        viewModel.selectLab(ComponentLocation.ROBO_LAB)
+        viewModel.selectCategory(ComponentCategory.SENSORS)
+        viewModel.selectRange(AnalyticsRange.LAST_7_DAYS)
+
+        assertEquals(
+            AnalyticsQuery(from = "2026-12-16T10:00:00Z", lab = "Robo_Lab", category = "Sensors"),
+            api.queries.last(),
+        )
+        assertEquals(4, api.queries.size)
+    }
+
+    @Test
+    fun aFailedLoadShowsAnErrorAndKeepsNoStaleNumbers() {
+        api.failWith = IllegalStateException("boom")
+
+        val viewModel = viewModel()
+
+        assertNull(viewModel.summary)
+        assertEquals(false, viewModel.errorMessage.isNullOrBlank())
+        assertFalse(viewModel.isLoading)
+    }
+
+    @Test
+    fun aFailedFilterKeepsTheLabChoicesSoTheUserCanResetIt() {
+        val viewModel = viewModel()
+        api.failWith = IllegalStateException("lab no longer assigned")
+
+        viewModel.selectLab(ComponentLocation.ROBO_LAB)
+
+        assertNull(viewModel.summary)
+        assertEquals(
+            listOf(ComponentLocation.IOT_LAB, ComponentLocation.ROBO_LAB, ComponentLocation.VLSI_LAB),
+            viewModel.labOptions,
+        )
+    }
+
+    private class FakeTokenManager : TokenManager {
+        private val _token = MutableStateFlow<String?>("token")
+        override val token: Flow<String?> = _token
+
+        override suspend fun saveToken(token: String) {
+            _token.value = token
+        }
+
+        override suspend fun clearToken() {
+            _token.value = null
+        }
+    }
+
+    private class FakeAnalyticsApi : AnalyticsApi(HttpClient {}, "http://localhost") {
+        val queries = mutableListOf<AnalyticsQuery>()
+        var summary: AnalyticsSummary = summary()
+        var failWith: Throwable? = null
+
+        override suspend fun getSummary(
+            token: String,
+            query: AnalyticsQuery,
+        ): AnalyticsSummary {
+            queries += query
+            failWith?.let { throw it }
+            return summary
+        }
+    }
+}
+
+private fun summary(scopeLabs: List<String> = listOf("IoT_Lab", "Robo_Lab", "VLSI_Lab")) =
+    AnalyticsSummary(
+        pendingApproval = 3,
+        activeLoans = 5,
+        overdue = OverdueSummary(items = 4, requests = 2),
+        lowStock = 1,
+        scopeLabs = scopeLabs,
+    )

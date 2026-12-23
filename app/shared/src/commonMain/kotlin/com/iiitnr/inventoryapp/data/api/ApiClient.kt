@@ -115,6 +115,7 @@ object ApiClient {
     val userApiService: UserApiService = UserApiService(client, BASE_URL)
     val versionApiService: VersionApiService = VersionApiService(client, BASE_URL)
     val paymentApi: PaymentApi = PaymentApi(client, BASE_URL)
+    val analyticsApi: AnalyticsApi = AnalyticsApi(client, BASE_URL)
 
     /** Scheme and host of the server this client talks to, without the `/api` prefix. */
     val serverOrigin: String = BASE_URL.removeSuffix("/api")

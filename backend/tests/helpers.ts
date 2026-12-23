@@ -82,14 +82,19 @@ export async function createRequest(data: {
   projectTitle: string;
   status?: RequestStatusValue;
   lab?: LocationValue;
+  createdAt?: string;
+  fulfilledAt?: string;
+  returnDueAt?: string;
+  returnedAt?: string;
   items: {
     componentId: string;
     quantity: number;
     fulfilledQuantity?: number;
     returnedQuantity?: number;
+    writtenOffQuantity?: number;
   }[];
 }) {
-  const n = now();
+  const n = data.createdAt ?? now();
   const requestId = crypto.randomUUID();
 
   let lab = data.lab ?? null;
@@ -116,6 +121,9 @@ export async function createRequest(data: {
     status: data.status ?? 'PENDING',
     createdAt: n,
     updatedAt: n,
+    fulfilledAt: data.fulfilledAt ?? null,
+    returnDueAt: data.returnDueAt ?? null,
+    returnedAt: data.returnedAt ?? null,
   });
   await db.insert(requestItem).values(
     data.items.map((item) => ({
@@ -125,6 +133,7 @@ export async function createRequest(data: {
       quantity: item.quantity,
       fulfilledQuantity: item.fulfilledQuantity ?? 0,
       returnedQuantity: item.returnedQuantity ?? 0,
+      writtenOffQuantity: item.writtenOffQuantity ?? 0,
       createdAt: n,
       updatedAt: n,
     })),

@@ -53,6 +53,7 @@ import com.iiitnr.inventoryapp.ui.screens.ProfileScreen
 import com.iiitnr.inventoryapp.ui.screens.RegisterScreen
 import com.iiitnr.inventoryapp.ui.screens.RequestsScreen
 import com.iiitnr.inventoryapp.ui.screens.UserManagementScreen
+import com.iiitnr.inventoryapp.ui.screens.admin.analytics.AnalyticsScreen
 import com.iiitnr.inventoryapp.ui.screens.admin.payment.PaymentVerificationDetailScreen
 import com.iiitnr.inventoryapp.ui.screens.admin.payment.PaymentVerificationsScreen
 import com.iiitnr.inventoryapp.ui.screens.payment.PaymentScreen
@@ -263,6 +264,9 @@ fun App(
                                     },
                                 )
                             }
+                            composable("analytics") {
+                                AnalyticsScreen(onNavigateBack = { navController.popBackStack() })
+                            }
                             composable("fines_admin") {
                                 FinesAdminScreen(
                                     onNavigateBack = { navController.popBackStack() },
@@ -301,6 +305,8 @@ fun App(
                                     navController.navigate("fines")
                                 }, onNavigateToFinesAdmin = {
                                     navController.navigate("fines_admin")
+                                }, onNavigateToAnalytics = {
+                                    navController.navigate("analytics")
                                 }, onNavigateToAbout = {
                                     navController.navigate("about")
                                 })

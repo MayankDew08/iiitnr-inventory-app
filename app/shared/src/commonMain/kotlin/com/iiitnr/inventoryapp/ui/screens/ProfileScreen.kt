@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Payments
@@ -96,6 +97,7 @@ fun ProfileScreen(
     onNavigateToNotifications: () -> Unit = {},
     onNavigateToFines: () -> Unit = {},
     onNavigateToFinesAdmin: () -> Unit = {},
+    onNavigateToAnalytics: () -> Unit = {},
     onNavigateToAbout: () -> Unit = {},
     viewModel: ProfileViewModel = koinViewModel(),
     themeSettings: ThemeSettings = koinInject(),
@@ -136,6 +138,7 @@ fun ProfileScreen(
             onNavigateToNotifications = onNavigateToNotifications,
             onNavigateToFines = onNavigateToFines,
             onNavigateToFinesAdmin = onNavigateToFinesAdmin,
+            onNavigateToAnalytics = onNavigateToAnalytics,
             onNavigateToAuditLog = onNavigateToAuditLog,
             onNavigateToUserManagement = onNavigateToUserManagement,
             onNavigateToAbout = onNavigateToAbout,
@@ -187,6 +190,7 @@ private fun ProfileBody(
     onNavigateToNotifications: () -> Unit,
     onNavigateToFines: () -> Unit,
     onNavigateToFinesAdmin: () -> Unit,
+    onNavigateToAnalytics: () -> Unit,
     onNavigateToAuditLog: () -> Unit,
     onNavigateToUserManagement: () -> Unit,
     onNavigateToAbout: () -> Unit,
@@ -228,6 +232,7 @@ private fun ProfileBody(
                         onNavigateToNotifications = onNavigateToNotifications,
                         onNavigateToFines = onNavigateToFines,
                         onNavigateToFinesAdmin = onNavigateToFinesAdmin,
+                        onNavigateToAnalytics = onNavigateToAnalytics,
                         onNavigateToAuditLog = onNavigateToAuditLog,
                         onNavigateToUserManagement = onNavigateToUserManagement,
                         onNavigateToAbout = onNavigateToAbout,
@@ -507,6 +512,7 @@ private fun NavigationCard(
     onNavigateToNotifications: () -> Unit,
     onNavigateToFines: () -> Unit,
     onNavigateToFinesAdmin: () -> Unit,
+    onNavigateToAnalytics: () -> Unit,
     onNavigateToAuditLog: () -> Unit,
     onNavigateToUserManagement: () -> Unit,
     onNavigateToAbout: () -> Unit,
@@ -525,6 +531,9 @@ private fun NavigationCard(
                 add(NavRow("Requests", Icons.Outlined.Receipt, onNavigateToRequests))
                 add(NavRow("Notifications", Icons.Outlined.Notifications, onNavigateToNotifications))
                 finesRow?.let(::add)
+                if (userRole == UserRole.LA || userRole == UserRole.ADMIN) {
+                    add(NavRow("Analytics", Icons.Outlined.Insights, onNavigateToAnalytics))
+                }
             }
         NavSection(title = "General", rows = generalRows)
         if (userRole == UserRole.ADMIN) {

@@ -1,0 +1,116 @@
+package com.iiitnr.inventoryapp.ui.screens.admin.analytics
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.iiitnr.inventoryapp.data.api.AnalyticsApi
+import com.iiitnr.inventoryapp.data.models.AnalyticsQuery
+import com.iiitnr.inventoryapp.data.models.AnalyticsRange
+import com.iiitnr.inventoryapp.data.models.AnalyticsSummary
+import com.iiitnr.inventoryapp.data.models.AppError
+import com.iiitnr.inventoryapp.data.models.ComponentCategory
+import com.iiitnr.inventoryapp.data.models.ComponentLocation
+import com.iiitnr.inventoryapp.data.storage.TokenManager
+import com.iiitnr.inventoryapp.utils.toAppError
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Instant
+
+/**
+ * Holds the dashboard filters and the numbers for them. All aggregation is
+ * done by the backend; this only turns filters into a query and keeps the
+ * latest answer.
+ */
+class AnalyticsViewModel(
+    private val tokenManager: TokenManager,
+    private val api: AnalyticsApi,
+    private val now: () -> Instant = { Clock.System.now() },
+) : ViewModel() {
+    var range by mutableStateOf(AnalyticsRange.LAST_30_DAYS)
+        private set
+    var lab by mutableStateOf<ComponentLocation?>(null)
+        private set
+    var category by mutableStateOf<ComponentCategory?>(null)
+        private set
+
+    var summary by mutableStateOf<AnalyticsSummary?>(null)
+        private set
+    var isLoading by mutableStateOf(false)
+        private set
+    var errorMessage by mutableStateOf<String?>(null)
+        private set
+
+    /**
+     * Labs offered in the filter: whatever the backend last said is in scope.
+     * Kept across a failed load so the user can still pick another lab.
+     */
+    var labOptions by mutableStateOf<List<ComponentLocation>>(emptyList())
+        private set
+
+    private var loadJob: Job? = null
+
+    init {
+        load()
+    }
+
+    fun selectRange(value: AnalyticsRange) {
+        range = value
+        load()
+    }
+
+    fun selectLab(value: ComponentLocation?) {
+        lab = value
+        load()
+    }
+
+    fun selectCategory(value: ComponentCategory?) {
+        category = value
+        load()
+    }
+
+    private fun query() =
+        AnalyticsQuery(
+            from = (now() - range.days.days).toString(),
+            lab = lab?.apiValue,
+            category = category?.label,
+        )
+
+    // Broad catch is deliberate: toAppError() classifies every failure
+    // (HTTP, network, serialization) centrally, matching the other screens.
+    @Suppress("TooGenericExceptionCaught")
+    fun load() {
+        // A newer filter wins: drop the answer to the previous one.
+        loadJob?.cancel()
+        loadJob =
+            viewModelScope.launch {
+                isLoading = true
+                errorMessage = null
+                try {
+                    val token = tokenManager.token.first()
+                    if (token == null) {
+                        errorMessage = "No authentication token"
+                    } else {
+                        val result = api.getSummary(token, query())
+                        summary = result
+                        labOptions = result.scopeLabs.mapNotNull(ComponentLocation::fromRaw)
+                    }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    summary = null
+                    val appError = e.toAppError()
+                    // Unauthorized is handled globally by the login redirect.
+                    if (appError !is AppError.Unauthorized) errorMessage = appError.message
+                } finally {
+                    // A load cancelled by a newer filter must not hide the newer load's spinner.
+                    if (isActive) isLoading = false
+                }
+            }
+    }
+}
