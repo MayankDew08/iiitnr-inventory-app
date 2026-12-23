@@ -53,7 +53,7 @@ import org.koin.compose.viewmodel.koinViewModel
 fun AnalyticsScreen(
     onNavigateBack: () -> Unit,
     onExportCsv: ((String) -> Boolean)? = null,
-    onOpenPending: () -> Unit = {},
+    onOpenPending: (DashboardFilters) -> Unit = {},
     onOpenDetail: (AnalyticsDetail, DashboardFilters) -> Unit = { _, _ -> },
     viewModel: AnalyticsViewModel = koinViewModel(),
 ) {
@@ -97,7 +97,11 @@ fun AnalyticsScreen(
                         onExportRestock = export.run,
                         isExporting = export.isExporting,
                         onOpenTile = { detail ->
-                            if (detail == null) onOpenPending() else onOpenDetail(detail, viewModel.filters)
+                            if (detail == null) {
+                                onOpenPending(viewModel.filters)
+                            } else {
+                                onOpenDetail(detail, viewModel.filters)
+                            }
                         },
                     )
                 }

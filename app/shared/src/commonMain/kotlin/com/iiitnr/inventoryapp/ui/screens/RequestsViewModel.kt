@@ -11,6 +11,7 @@ import com.iiitnr.inventoryapp.data.api.RequestApiService
 import com.iiitnr.inventoryapp.data.cache.ComponentsCache
 import com.iiitnr.inventoryapp.data.models.AppError
 import com.iiitnr.inventoryapp.data.models.AppHttpException
+import com.iiitnr.inventoryapp.data.models.ComponentCategory
 import com.iiitnr.inventoryapp.data.models.ComponentLocation
 import com.iiitnr.inventoryapp.data.models.IssueItemPayload
 import com.iiitnr.inventoryapp.data.models.Request
@@ -57,6 +58,7 @@ class RequestsViewModel(
     var searchQuery by mutableStateOf("")
     var statusFilter by mutableStateOf<Set<RequestFilterOption>>(emptySet())
     var labFilter by mutableStateOf<Set<ComponentLocation>>(emptySet())
+    var categoryFilter by mutableStateOf<Set<ComponentCategory>>(emptySet())
 
     var showMineOnly by mutableStateOf(false)
         private set
@@ -108,7 +110,7 @@ class RequestsViewModel(
     }
 
     val filteredRequests: List<Request>
-        get() = filterRequests(requests, searchQuery, statusFilter, labFilter)
+        get() = filterRequests(requests, searchQuery, statusFilter, labFilter, categoryFilter)
 
     init {
         loadUserData()

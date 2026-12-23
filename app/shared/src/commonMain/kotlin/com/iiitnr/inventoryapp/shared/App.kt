@@ -32,6 +32,8 @@ import com.iiitnr.inventoryapp.data.api.AuthEventManager
 import com.iiitnr.inventoryapp.data.checkForUpdate
 import com.iiitnr.inventoryapp.data.demo.DemoModeController
 import com.iiitnr.inventoryapp.data.demo.demoHomeDestination
+import com.iiitnr.inventoryapp.data.models.ComponentCategory
+import com.iiitnr.inventoryapp.data.models.ComponentLocation
 import com.iiitnr.inventoryapp.data.models.DemoRole
 import com.iiitnr.inventoryapp.data.notifications.NotificationStreamService
 import com.iiitnr.inventoryapp.data.storage.TokenManager
@@ -275,7 +277,13 @@ fun App(
                                 AnalyticsScreen(
                                     onNavigateBack = { navController.popBackStack() },
                                     onExportCsv = onExportRestockCsv,
-                                    onOpenPending = { navController.navigate("requests?status=PENDING") },
+                                    onOpenPending = { filters ->
+                                        navController.navigate(
+                                            "requests?status=PENDING" +
+                                                "&lab=${filters.lab?.name.orEmpty()}" +
+                                                "&category=${filters.category?.name.orEmpty()}",
+                                        )
+                                    },
                                     onOpenDetail = { detail, filters ->
                                         navController.navigate(analyticsDetailRoute(detail, filters))
                                     },
@@ -366,16 +374,27 @@ fun App(
                                 )
                             }
                             composable(
-                                route = "requests?status={status}",
-                                arguments = listOf(optionalStringArgument("status")),
+                                route = "requests?status={status}&lab={lab}&category={category}",
+                                arguments =
+                                    listOf(
+                                        optionalStringArgument("status"),
+                                        optionalStringArgument("lab"),
+                                        optionalStringArgument("category"),
+                                    ),
                             ) { backStackEntry ->
-                                val status = backStackEntry.arguments?.read { getStringOrNull("status") }
+                                val requestArgs = backStackEntry.arguments
+                                val status = requestArgs?.read { getStringOrNull("status") }
+                                val lab = requestArgs?.read { getStringOrNull("lab") }
+                                val category = requestArgs?.read { getStringOrNull("category") }
                                 RequestsScreen(
                                     onNavigateBack = { navController.popBackStack() },
                                     onNavigateToNotifications = { navController.navigate("notifications") },
                                     onExportCsv = onExportRequestsCsv,
                                     demoRequestId = demoController.status?.readyRequestId,
                                     initialStatusFilter = RequestFilterOption.entries.firstOrNull { it.name == status },
+                                    initialLabFilter = ComponentLocation.entries.firstOrNull { it.name == lab },
+                                    initialCategoryFilter =
+                                        ComponentCategory.entries.firstOrNull { it.name == category },
                                 )
                             }
                             composable("audit_log") {

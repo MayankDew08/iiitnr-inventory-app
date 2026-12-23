@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.iiitnr.inventoryapp.data.models.ComponentCategory
 import com.iiitnr.inventoryapp.data.models.ComponentLocation
 import com.iiitnr.inventoryapp.data.models.Request
 import com.iiitnr.inventoryapp.data.models.RequestItem
@@ -80,15 +81,21 @@ fun RequestsScreen(
     onExportCsv: ((String) -> Boolean)? = null,
     demoRequestId: String? = null,
     initialStatusFilter: RequestFilterOption? = null,
+    initialLabFilter: ComponentLocation? = null,
+    initialCategoryFilter: ComponentCategory? = null,
     viewModel: RequestsViewModel = koinViewModel(),
     notificationsViewModel: NotificationsViewModel = koinViewModel(),
 ) {
-    // Opened from a dashboard tile (e.g. Pending): start on that status once,
-    // so a filter the user changes afterwards survives coming back here.
+    // Opened from a dashboard tile (e.g. Pending): start on that status (and,
+    // if set, the dashboard's lab/category) once, so the list matches the
+    // tile; a filter the user changes afterwards survives coming back here.
     var presetApplied by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(initialStatusFilter) {
-        if (initialStatusFilter != null && !presetApplied) {
-            viewModel.statusFilter = setOf(initialStatusFilter)
+    LaunchedEffect(initialStatusFilter, initialLabFilter, initialCategoryFilter) {
+        val hasPreset = initialStatusFilter != null || initialLabFilter != null || initialCategoryFilter != null
+        if (hasPreset && !presetApplied) {
+            initialStatusFilter?.let { viewModel.statusFilter = setOf(it) }
+            initialLabFilter?.let { viewModel.labFilter = setOf(it) }
+            initialCategoryFilter?.let { viewModel.categoryFilter = setOf(it) }
             presetApplied = true
         }
     }
