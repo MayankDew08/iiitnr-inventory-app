@@ -59,15 +59,12 @@ class AnalyticsFormattingTest {
     }
 
     @Test
-    fun restockDetailNamesLabCategoryAndWhatIsMissing() {
+    fun stockLineSaysWhatIsLeftAndWhatIsMissing() {
         assertEquals(
-            "IoT Lab · Sensors · 2 of 10 on the shelf · 6 requested · 4 short · 3 not handed over",
-            restockDetail(row(daysOfCover = 10.0, shortfall = 4, category = "Sensors", unmet = 3)),
+            "2 of 10 left · 6 asked · 4 short · 3 not handed over",
+            stockLine(row(daysOfCover = 10.0, shortfall = 4, category = "Sensors", unmet = 3)),
         )
-        assertEquals(
-            "IoT Lab · 20 of 10 on the shelf · 6 requested",
-            restockDetail(row(daysOfCover = 200.0, shortfall = 0, available = 20)),
-        )
+        assertEquals("20 of 10 left · 6 asked", stockLine(row(daysOfCover = 200.0, shortfall = 0, available = 20)))
     }
 
     private fun row(

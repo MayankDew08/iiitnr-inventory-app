@@ -1,6 +1,5 @@
 package com.iiitnr.inventoryapp.ui.screens.admin.analytics
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,8 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,12 +35,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.iiitnr.inventoryapp.data.models.AnalyticsRange
-import com.iiitnr.inventoryapp.data.models.AnalyticsSummary
 import com.iiitnr.inventoryapp.data.models.ComponentCategory
 import com.iiitnr.inventoryapp.ui.components.common.AppTopBar
 import com.iiitnr.inventoryapp.ui.components.common.ErrorContent
@@ -52,8 +46,6 @@ import com.iiitnr.inventoryapp.ui.components.common.ResponsiveContent
 import com.iiitnr.inventoryapp.ui.components.common.ScreenWidthClass
 import com.iiitnr.inventoryapp.ui.components.common.WideContentWidth
 import com.iiitnr.inventoryapp.ui.components.common.handCursor
-import com.iiitnr.inventoryapp.ui.theme.LocalIsDarkTheme
-import com.iiitnr.inventoryapp.ui.theme.inventoryColors
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -162,15 +154,22 @@ private fun AnalyticsBody(
             if (viewModel.isLoading) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(2.dp))
             }
-            SummaryCards(summary = summary, isCompact = isCompact)
-            viewModel.demand?.let { DemandSection(demand = it, isCompact = isCompact) }
+            KpiTiles(summary = summary, isCompact = isCompact)
+            viewModel.demand?.let {
+                GroupLabel("Demand")
+                DemandSection(demand = it, isCompact = isCompact)
+            }
+            GroupLabel("Stock")
             RestockSection(
                 rows = viewModel.restock,
                 canExport = onExportRestock != null,
                 isExporting = isExporting,
                 onExport = { onExportRestock?.invoke() },
             )
-            viewModel.utilisation?.let { UtilisationSection(utilisation = it, isCompact = isCompact) }
+            viewModel.utilisation?.let {
+                GroupLabel("Utilisation")
+                UtilisationSection(utilisation = it, isCompact = isCompact)
+            }
         }
     }
 }
@@ -294,106 +293,14 @@ private fun <T> FilterDropdown(
     }
 }
 
+/** A small overline that groups the cards below it. */
 @Composable
-private fun SummaryCards(
-    summary: AnalyticsSummary,
-    isCompact: Boolean,
-) {
-    val colors = MaterialTheme.inventoryColors
-    val cards: List<@Composable (Modifier) -> Unit> =
-        listOf(
-            { m ->
-                StatCard(
-                    title = "Pending approval",
-                    value = summary.pendingApproval.toString(),
-                    caption = "requests now",
-                    tint = null,
-                    modifier = m,
-                )
-            },
-            { m ->
-                StatCard(
-                    title = "Active loans",
-                    value = summary.activeLoans.toString(),
-                    caption = "requests out now",
-                    tint = null,
-                    modifier = m,
-                )
-            },
-            { m ->
-                StatCard(
-                    title = "Overdue",
-                    value = summary.overdue.items.toString(),
-                    caption = "items in ${summary.overdue.requests} expired requests",
-                    tint = colors.danger.takeIf { summary.overdue.items > 0 },
-                    modifier = m,
-                )
-            },
-            { m ->
-                StatCard(
-                    title = "Low stock",
-                    value = summary.lowStock.toString(),
-                    caption = "components short of demand",
-                    tint = colors.warning.takeIf { summary.lowStock > 0 },
-                    modifier = m,
-                )
-            },
-        )
-    val perRow = if (isCompact) 2 else 4
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        cards.chunked(perRow).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { card -> card(Modifier.weight(1f)) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StatCard(
-    title: String,
-    value: String,
-    caption: String,
-    tint: Color?,
-    modifier: Modifier = Modifier,
-) {
-    val surface = MaterialTheme.colorScheme.surfaceContainerLow
-    val isDark = LocalIsDarkTheme.current
-    Card(
-        modifier = modifier,
-        colors =
-            CardDefaults.cardColors(
-                containerColor =
-                    tint?.let { lerp(start = surface, stop = it, fraction = if (isDark) 0.14f else 0.07f) }
-                        ?: surface,
-            ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border =
-            BorderStroke(
-                1.dp,
-                tint?.copy(alpha = 0.35f) ?: MaterialTheme.colorScheme.outlineVariant,
-            ),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = tint ?: MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = caption,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
+private fun GroupLabel(text: String) {
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 8.dp),
+    )
 }

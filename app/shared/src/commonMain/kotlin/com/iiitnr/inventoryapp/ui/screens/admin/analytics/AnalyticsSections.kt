@@ -1,54 +1,59 @@
 package com.iiitnr.inventoryapp.ui.screens.admin.analytics
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.iiitnr.inventoryapp.data.models.AnalyticsDemand
+import com.iiitnr.inventoryapp.data.models.CategoryDemand
 import com.iiitnr.inventoryapp.data.models.ComponentLocation
-import com.iiitnr.inventoryapp.data.models.DemandTrend
-import com.iiitnr.inventoryapp.data.models.RestockRow
+import com.iiitnr.inventoryapp.data.models.LabDemand
 import com.iiitnr.inventoryapp.data.models.TrendBucket
 import com.iiitnr.inventoryapp.ui.components.common.handCursor
 import com.iiitnr.inventoryapp.ui.theme.inventoryColors
 
-/** A titled neutral card, per docs/ui-conventions.md. */
+/** Characters kept in a column chart's axis label; the tooltip shows the full name. */
+internal const val AXIS_LABEL_CHARS = 9
+
+/** A titled neutral card, per docs/ui-conventions.md, with an optional header action. */
 @Composable
 internal fun SectionCard(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    action: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Card(
@@ -57,24 +62,24 @@ internal fun SectionCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                subtitle?.let {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
                     )
+                    subtitle?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
+                action?.invoke()
             }
             content()
         }
@@ -92,8 +97,12 @@ internal fun SectionGrid(
             sections.forEach { it(Modifier.fillMaxWidth()) }
         } else {
             sections.chunked(2).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    row.forEach { it(Modifier.weight(1f)) }
+                // Paired cards share a height so the grid doesn't leave a hole under the shorter one.
+                Row(
+                    modifier = Modifier.height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    row.forEach { it(Modifier.weight(1f).fillMaxHeight()) }
                     if (row.size == 1) Box(Modifier.weight(1f))
                 }
             }
@@ -110,52 +119,56 @@ internal fun EmptyNote(text: String) {
     )
 }
 
-/** One labelled horizontal bar, sized against the largest value in its chart. */
+/** A big number with a small label under it. */
 @Composable
-internal fun BarRow(
+internal fun Headline(
+    value: String,
     label: String,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+) {
+    Column {
+        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = color)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Categorical colours for charts, from the app's semantic palette. */
+@Composable
+internal fun chartPalette(): List<Color> {
+    val c = MaterialTheme.inventoryColors
+    return listOf(
+        MaterialTheme.colorScheme.primary,
+        c.success,
+        c.warning,
+        c.actionPurple,
+        c.actionCyan,
+        c.danger,
+        c.info,
+        c.neutral,
+    )
+}
+
+/** A slim horizontal bar, sized against the largest value in its group. */
+@Composable
+internal fun MiniBar(
     value: Int,
     max: Int,
-    caption: String? = null,
+    color: Color,
+    modifier: Modifier = Modifier,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            caption?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                )
-            }
-            Text(
-                text = value.toString(),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
+    Box(
+        modifier =
+            modifier
+                .height(6.dp)
+                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(3.dp)),
+    ) {
         Box(
             modifier =
                 Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(3.dp)),
-        ) {
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(shareOfMax(value, max))
-                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(3.dp)),
-            )
-        }
+                    .fillMaxHeight()
+                    .fillMaxWidth(shareOfMax(value, max))
+                    .background(color, RoundedCornerShape(3.dp)),
+        )
     }
 }
 
@@ -164,28 +177,73 @@ internal fun DemandSection(
     demand: AnalyticsDemand,
     isCompact: Boolean,
 ) {
-    SectionGrid(
-        isCompact = isCompact,
-        sections =
-            listOf(
-                { m -> TopRequestedCard(demand, m) },
-                { m -> TrendCard(demand.trend, m) },
-                { m ->
-                    SectionCard("By category", m, subtitle = "Units requested") {
-                        val max = demand.byCategory.maxOfOrNull { it.requested } ?: 0
-                        if (demand.byCategory.isEmpty()) EmptyNote("No requests in this period.")
-                        demand.byCategory.forEach { BarRow(it.category ?: "Uncategorised", it.requested, max) }
-                    }
-                },
-                { m ->
-                    SectionCard("By lab", m, subtitle = "Units requested") {
-                        val max = demand.byLab.maxOfOrNull { it.requested } ?: 0
-                        if (demand.byLab.isEmpty()) EmptyNote("No requests in this period.")
-                        demand.byLab.forEach { BarRow(ComponentLocation.labelOf(it.lab), it.requested, max) }
-                    }
-                },
-            ),
-    )
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionGrid(
+            isCompact = isCompact,
+            sections =
+                listOf(
+                    { m -> TrendCard(demand, m) },
+                    { m -> TopRequestedCard(demand, m) },
+                ),
+        )
+        CategoryCard(demand.byCategory, isCompact)
+        // A single-lab LA already knows which lab it all came from.
+        if (demand.byLab.size > 1) LabCard(demand.byLab)
+    }
+}
+
+@Composable
+private fun LabCard(labs: List<LabDemand>) {
+    val max = labs.maxOfOrNull { it.requested } ?: 0
+    val palette = chartPalette()
+    SectionCard("By lab", Modifier.fillMaxWidth(), subtitle = "Units requested per lab") {
+        labs.forEachIndexed { index, lab ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row {
+                    Text(
+                        text = ComponentLocation.labelOf(lab.lab),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        lab.requested.toString(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                MiniBar(lab.requested, max, palette[index % palette.size], Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrendCard(
+    demand: AnalyticsDemand,
+    modifier: Modifier,
+) {
+    val trend = demand.trend
+    val per =
+        when (trend.bucket) {
+            TrendBucket.MONTH -> "month"
+            TrendBucket.WEEK -> "week"
+        }
+    val total = trend.points.sumOf { it.requested }
+    SectionCard("Requests over time", modifier, subtitle = "Units requested per $per · tap a point for its value") {
+        if (total == 0) {
+            EmptyNote("No requests in this period.")
+            return@SectionCard
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            Headline(value = total.toString(), label = "units in period")
+            Headline(value = (trend.points.maxOfOrNull { it.requested } ?: 0).toString(), label = "busiest $per")
+        }
+        TrendChart(
+            axisLabels = trend.points.map { trendLabel(it.start, trend.bucket) },
+            values = trend.points.map { it.requested },
+            unit = "units",
+        )
+    }
 }
 
 @Composable
@@ -193,167 +251,187 @@ private fun TopRequestedCard(
     demand: AnalyticsDemand,
     modifier: Modifier,
 ) {
-    SectionCard("Most requested", modifier, subtitle = "Units requested in this period, any outcome") {
-        val max = demand.topComponents.maxOfOrNull { it.requested } ?: 0
-        if (demand.topComponents.isEmpty()) EmptyNote("No requests in this period.")
-        demand.topComponents.forEach {
-            BarRow(
-                label = it.name,
-                value = it.requested,
-                max = max,
-                caption = ComponentLocation.labelOf(it.lab),
-            )
-        }
-    }
-}
-
-@Composable
-private fun TrendCard(
-    trend: DemandTrend,
-    modifier: Modifier,
-) {
-    val perLabel =
-        when (trend.bucket) {
-            TrendBucket.MONTH -> "month"
-            TrendBucket.WEEK -> "week"
-        }
-    SectionCard("Requests over time", modifier, subtitle = "Units requested per $perLabel") {
-        val points = trend.points
-        val max = points.maxOfOrNull { it.requested } ?: 0
-        if (points.isEmpty() || max == 0) {
+    SectionCard("Most requested", modifier, subtitle = "Top components by units asked for · tap a bar") {
+        val top = demand.topComponents
+        if (top.isEmpty()) {
             EmptyNote("No requests in this period.")
             return@SectionCard
         }
-        Text(
-            text = "Peak: $max",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        RankedColumnChart(
+            axisLabels = top.map { shortLabel(it.name, AXIS_LABEL_CHARS) },
+            fullLabels = top.map { it.name },
+            values = top.map { it.requested.toDouble() },
+            unit = "units",
+            color = MaterialTheme.colorScheme.primary,
         )
-        TrendLine(values = points.map { it.requested }, max = max)
-        Row(modifier = Modifier.fillMaxWidth()) {
+    }
+}
+
+/**
+ * Demand split by category: a donut beside a list. Tapping a slice or a
+ * row expands that category to show every component in it.
+ */
+@Composable
+private fun CategoryCard(
+    categories: List<CategoryDemand>,
+    isCompact: Boolean,
+) {
+    var expanded by remember(categories) { mutableStateOf<Int?>(null) }
+    val palette = chartPalette()
+    val total = categories.sumOf { it.requested }
+    SectionCard(
+        "By category",
+        Modifier.fillMaxWidth(),
+        subtitle = "Share of units requested · tap a category to see its components",
+    ) {
+        if (categories.isEmpty()) {
+            EmptyNote("No requests in this period.")
+            return@SectionCard
+        }
+        val selected = expanded?.let { categories.getOrNull(it) }
+        val donut: @Composable () -> Unit = {
+            Donut(
+                values = categories.map { it.requested },
+                colors = palette,
+                selected = expanded,
+                onSelect = { expanded = it },
+                centerTitle = (selected?.requested ?: total).toString(),
+                centerCaption = selected?.let(::categoryName) ?: "units",
+            )
+        }
+        val list: @Composable (Modifier) -> Unit = { m ->
+            CategoryList(
+                categories = categories,
+                palette = palette,
+                expanded = expanded,
+                onToggle = { expanded = if (expanded == it) null else it },
+                modifier = m,
+            )
+        }
+        if (isCompact) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { donut() }
+            list(Modifier.fillMaxWidth())
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.Top) {
+                donut()
+                list(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+private fun categoryName(category: CategoryDemand) = category.category ?: "Uncategorised"
+
+@Composable
+private fun CategoryList(
+    categories: List<CategoryDemand>,
+    palette: List<Color>,
+    expanded: Int?,
+    onToggle: (Int) -> Unit,
+    modifier: Modifier,
+) {
+    val total = categories.sumOf { it.requested }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        categories.forEachIndexed { index, category ->
+            CategoryRow(
+                category = category,
+                color = palette[index % palette.size],
+                share = if (total == 0) null else category.requested.toDouble() / total,
+                isExpanded = expanded == index,
+                onToggle = { onToggle(index) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun CategoryRow(
+    category: CategoryDemand,
+    color: Color,
+    share: Double?,
+    isExpanded: Boolean,
+    onToggle: () -> Unit,
+) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .background(if (isExpanded) color.copy(alpha = 0.08f) else Color.Transparent, RoundedCornerShape(8.dp)),
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .handCursor()
+                    .clickable(onClick = onToggle)
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(Modifier.size(10.dp).background(color, CircleShape))
             Text(
-                text = trendLabel(points.first().start, trend.bucket),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = categoryName(category),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = trendLabel(points.last().start, trend.bucket),
+                text = percentLabel(share),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-    }
-}
-
-@Composable
-private fun TrendLine(
-    values: List<Int>,
-    max: Int,
-) {
-    val lineColor = MaterialTheme.colorScheme.primary
-    val baseline = MaterialTheme.colorScheme.outlineVariant
-    Canvas(modifier = Modifier.fillMaxWidth().height(140.dp)) {
-        val stepX = if (values.size > 1) size.width / (values.size - 1) else 0f
-
-        fun point(index: Int) =
-            Offset(
-                x = if (values.size > 1) index * stepX else size.width / 2,
-                y = size.height * (1f - shareOfMax(values[index], max)),
-            )
-        drawLine(baseline, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 1f)
-        val path =
-            Path().apply {
-                values.indices.forEach { i ->
-                    val p = point(i)
-                    if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y)
-                }
-            }
-        drawPath(path, lineColor, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
-        values.indices.forEach { i -> drawCircle(lineColor, radius = 3.dp.toPx(), center = point(i)) }
-    }
-}
-
-/** Rows shown on screen; the CSV export always has the full list. */
-private const val RESTOCK_ROWS_SHOWN = 15
-
-@Composable
-internal fun RestockSection(
-    rows: List<RestockRow>,
-    canExport: Boolean,
-    isExporting: Boolean,
-    onExport: () -> Unit,
-) {
-    SectionCard(
-        title = "Restock list",
-        subtitle = "Components people asked for, fewest days of stock left first",
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        if (canExport) ExportCsvButton(enabled = rows.isNotEmpty(), isExporting = isExporting, onClick = onExport)
-        if (rows.isEmpty()) {
-            EmptyNote("Nothing was requested in this period.")
-            return@SectionCard
-        }
-        rows.take(RESTOCK_ROWS_SHOWN).forEachIndexed { index, row ->
-            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            RestockRowItem(row)
-        }
-        if (rows.size > RESTOCK_ROWS_SHOWN) {
-            EmptyNote("Showing $RESTOCK_ROWS_SHOWN of ${rows.size}. Export the CSV for the full list.")
-        }
-    }
-}
-
-@Composable
-private fun ExportCsvButton(
-    enabled: Boolean,
-    isExporting: Boolean,
-    onClick: () -> Unit,
-) {
-    TextButton(
-        onClick = onClick,
-        enabled = enabled && !isExporting,
-        modifier = Modifier.handCursor(),
-    ) {
-        Icon(Icons.Outlined.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(if (isExporting) "Exporting…" else "Export CSV")
-    }
-}
-
-@Composable
-private fun RestockRowItem(row: RestockRow) {
-    val colors = MaterialTheme.inventoryColors
-    val coverColor =
-        when (coverUrgency(row)) {
-            CoverUrgency.URGENT -> colors.danger
-            CoverUrgency.SHORT -> colors.warning
-            CoverUrgency.OK -> MaterialTheme.colorScheme.onSurfaceVariant
-        }
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = row.name,
+                text = category.requested.toString(),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = restockDetail(row),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Icon(
+                imageVector = if (isExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                contentDescription = if (isExpanded) "Collapse" else "Expand",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
             )
         }
-        Text(
-            text = coverLabel(row.daysOfCover),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = coverColor,
-        )
+        AnimatedVisibility(visible = isExpanded) {
+            CategoryComponents(category, color)
+        }
+    }
+}
+
+@Composable
+private fun CategoryComponents(
+    category: CategoryDemand,
+    color: Color,
+) {
+    val max = category.components.maxOfOrNull { it.requested } ?: 0
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(start = 28.dp, end = 12.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        category.components.forEach { component ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = component.name,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = ComponentLocation.labelOf(component.lab),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                    Text(
+                        text = component.requested.toString(),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                MiniBar(component.requested, max, color, Modifier.fillMaxWidth())
+            }
+        }
     }
 }

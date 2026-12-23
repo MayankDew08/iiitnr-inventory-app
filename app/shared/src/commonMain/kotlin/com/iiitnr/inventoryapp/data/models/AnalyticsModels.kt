@@ -72,6 +72,8 @@ data class DemandTrend(
 data class CategoryDemand(
     val category: String? = null,
     val requested: Int,
+    /** Every component in this category asked for in the period, most requested first. */
+    val components: List<ComponentDemand> = emptyList(),
 )
 
 @Serializable
@@ -119,6 +121,8 @@ data class DeadStockRow(
     val category: String? = null,
     val total: Int,
     val available: Int,
+    /** When anyone last asked for it, in any period (ISO-8601); null if never. */
+    val lastRequestedAt: String? = null,
 )
 
 @Serializable

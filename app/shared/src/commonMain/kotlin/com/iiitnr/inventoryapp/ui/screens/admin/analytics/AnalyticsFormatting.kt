@@ -1,6 +1,5 @@
 package com.iiitnr.inventoryapp.ui.screens.admin.analytics
 
-import com.iiitnr.inventoryapp.data.models.ComponentLocation
 import com.iiitnr.inventoryapp.data.models.RestockRow
 import com.iiitnr.inventoryapp.data.models.TrendBucket
 import kotlinx.datetime.LocalDate
@@ -63,12 +62,10 @@ fun coverUrgency(row: RestockRow): CoverUrgency =
         else -> CoverUrgency.OK
     }
 
-/** Second line of a restock row: where it is, what is left and what is missing. */
-fun restockDetail(row: RestockRow): String =
+/** Under a restock row's gauge: what is left on the shelf and what is missing. */
+fun stockLine(row: RestockRow): String =
     buildString {
-        append(ComponentLocation.labelOf(row.lab))
-        row.category?.let { append(" · $it") }
-        append(" · ${row.available} of ${row.total} on the shelf · ${row.requested} requested")
+        append("${row.available} of ${row.total} left · ${row.requested} asked")
         if (row.shortfall > 0) append(" · ${row.shortfall} short")
         if (row.unmet > 0) append(" · ${row.unmet} not handed over")
     }

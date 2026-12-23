@@ -30,6 +30,7 @@ navigationCompose          = "2.10.0"
 playServicesAuth           = "22.0.0"
 qrose                      = "1.3.1"
 sqldelight                 = "2.4.1"
+vico                       = "3.4.0"
 
 [libraries]
 components-resources       = { module = "org.jetbrains.compose.components:components-resources", version.ref = "composeMultiplatform" }
@@ -69,6 +70,8 @@ kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutine
 kotlinx-coroutines-swing   = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing",   version.ref = "kotlinxCoroutinesCore" }
 kotlinx-coroutines-test    = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test",    version.ref = "kotlinxCoroutinesCore" }
 kotlinx-datetime           = { module = "org.jetbrains.kotlinx:kotlinx-datetime",           version.ref = "kotlinxDatetime" }
+# Charts on the analytics screen; core module only (compose-m3 pins an old Material3).
+vico-compose               = { module = "com.patrykandpatrick.vico:compose",                version.ref = "vico" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
 
 ktor-client-core                  = { group = "io.ktor", name = "ktor-client-core",                  version.ref = "ktor" }

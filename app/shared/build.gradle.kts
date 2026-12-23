@@ -172,6 +172,7 @@ kotlin {
                     implementation(libs.sqldelight.runtime)
                     implementation(libs.sqldelight.coroutines.extensions)
                     implementation(libs.kotlinx.datetime)
+                    implementation(libs.vico.compose)
 
                     implementation(libs.insert.koin.koin.compose)
                     implementation(libs.insert.koin.koin.compose.viewmodel)
