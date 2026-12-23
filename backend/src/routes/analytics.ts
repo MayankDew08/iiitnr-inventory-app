@@ -16,6 +16,9 @@ import { BadRequestError, NotFoundError, UnauthorizedError } from '../utils/erro
 
 const DEFAULT_WINDOW_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
+// Keeps a client-supplied `from` from generating an unbounded trend array
+// (e.g. `from=0001-01-01`) or an unbounded demand/restock scan.
+const MAX_WINDOW_DAYS = 1825;
 
 interface AnalyticsQuery {
   from?: string;
@@ -45,6 +48,9 @@ export async function parseAnalyticsFilters(req: FastifyRequest): Promise<Analyt
   const from =
     parseDate(query.from, 'from') ?? new Date(to.getTime() - DEFAULT_WINDOW_DAYS * DAY_MS);
   if (from > to) throw new BadRequestError('from must not be after to');
+  if (to.getTime() - from.getTime() > MAX_WINDOW_DAYS * DAY_MS) {
+    throw new BadRequestError(`the date window must not exceed ${MAX_WINDOW_DAYS} days`);
+  }
 
   let category: CategoryValue | null = null;
   if (query.category) {

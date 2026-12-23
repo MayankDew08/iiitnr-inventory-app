@@ -2,6 +2,7 @@ import {
   and,
   desc,
   eq,
+  gt,
   gte,
   inArray,
   isNotNull,
@@ -109,27 +110,46 @@ async function overdue(filters: AnalyticsFilters): Promise<AnalyticsSummary['ove
   return { items: row?.items ?? 0, requests: row?.requests ?? 0 };
 }
 
+/**
+ * Below this many days of cover (at the window's average issue rate) a
+ * component counts as low stock. Matches the Kotlin LOW_STOCK_COVER_DAYS
+ * constant, and the "not OK" boundary of the restock list's urgency pills,
+ * so the tile and the list always agree.
+ */
+const LOW_STOCK_COVER_DAYS = 30;
+
+/**
+ * A component is low stock when what was actually issued in the window
+ * (never pending/rejected/returned/expired demand) would use up the current
+ * shelf in under {@link LOW_STOCK_COVER_DAYS}. A component nobody was issued
+ * anything for in the window has no burn rate and is not low stock, even at
+ * zero available — true unmet demand needs persisted failed/partial attempts,
+ * which this does not have (tracked separately).
+ */
 async function lowStockCount(filters: AnalyticsFilters): Promise<number> {
-  const demand = db
+  const days = Math.max(windowDays(filters), 1);
+  const issued = db
     .select({
       componentId: requestItem.componentId,
-      demand: sql<number>`sum(${requestItem.quantity})::int`.as('demand'),
+      issued: sql<number>`sum(${requestItem.fulfilledQuantity})::int`.as('issued'),
     })
     .from(requestItem)
     .innerJoin(request, eq(request.id, requestItem.requestId))
-    .where(inWindow(filters))
+    .where(and(inWindow(filters), isNotNull(request.fulfilledAt)))
     .groupBy(requestItem.componentId)
-    .as('demand');
+    .as('issued');
 
   const [row] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(component)
-    .innerJoin(demand, eq(demand.componentId, component.id))
+    .innerJoin(issued, eq(issued.componentId, component.id))
     .where(
       and(
         componentScope(filters),
-        sql`${demand.demand} > 0`,
-        sql`${component.availableQuantity} < ${demand.demand}`,
+        sql`${issued.issued} > 0`,
+        // Cross-multiplied so this never needs a decimal cast on a bound
+        // parameter: available*days/issued < threshold, issued > 0.
+        sql`${component.availableQuantity} * ${days} < ${LOW_STOCK_COVER_DAYS} * ${issued.issued}`,
       ),
     );
   return row?.count ?? 0;
@@ -311,13 +331,13 @@ export interface RestockRow {
   category: CategoryValue | null;
   available: number;
   total: number;
-  /** Units requested in the window, any outcome. */
+  /** Units requested in the window, any outcome. Context only — never drives urgency. */
   requested: number;
-  /** How far the shelf is below that demand. */
-  shortfall: number;
+  /** Units actually issued in the window. Drives daysOfCover and low-stock urgency. */
+  issued: number;
   /** Units asked for on issued requests but never handed over. */
   unmet: number;
-  /** Days the shelf lasts at the window's average daily demand. */
+  /** Days the shelf lasts at the window's average daily issue rate. */
   daysOfCover: number;
 }
 
@@ -329,6 +349,7 @@ export async function getRestock(filters: AnalyticsFilters): Promise<RestockRow[
   if (filters.labs.length === 0) return [];
 
   const requested = sql<number>`sum(${requestItem.quantity})::int`;
+  const issued = sql<number>`coalesce(sum(case when ${request.fulfilledAt} is not null then ${requestItem.fulfilledQuantity} else 0 end), 0)::int`;
   const unmet = sql<number>`coalesce(sum(case when ${request.fulfilledAt} is not null then greatest(${requestItem.quantity} - ${requestItem.fulfilledQuantity}, 0) else 0 end), 0)::int`;
   const rows = await db
     .select({
@@ -339,6 +360,7 @@ export async function getRestock(filters: AnalyticsFilters): Promise<RestockRow[
       available: component.availableQuantity,
       total: component.totalQuantity,
       requested,
+      issued,
       unmet,
     })
     .from(component)
@@ -346,23 +368,24 @@ export async function getRestock(filters: AnalyticsFilters): Promise<RestockRow[
     .innerJoin(request, eq(request.id, requestItem.requestId))
     .where(and(componentScope(filters), inWindow(filters)))
     .groupBy(component.id)
-    .having(sql`${requested} > 0`);
+    // Restock pressure comes from what was actually issued, never from
+    // pending/rejected/returned/expired demand alone.
+    .having(sql`${issued} > 0`);
 
   const days = Math.max(windowDays(filters), 1);
   return rows
     .map((row) => ({
       ...row,
-      shortfall: Math.max(row.requested - row.available, 0),
-      daysOfCover: Math.round(((row.available * days) / row.requested) * 10) / 10,
+      daysOfCover: Math.round(((row.available * days) / row.issued) * 10) / 10,
     }))
     .sort(
       (x, y) =>
-        x.daysOfCover - y.daysOfCover || y.requested - x.requested || x.name.localeCompare(y.name),
+        x.daysOfCover - y.daysOfCover || y.issued - x.issued || x.name.localeCompare(y.name),
     );
 }
 
 export function restockCsv(rows: RestockRow[]): string {
-  const header = 'Component,Lab,Category,Available,Total,Requested,Shortfall,Unmet,Days of cover';
+  const header = 'Component,Lab,Category,Available,Total,Requested,Issued,Unmet,Days of cover';
   const lines = rows.map((row) =>
     [
       escapeCsvField(row.name),
@@ -371,7 +394,7 @@ export function restockCsv(rows: RestockRow[]): string {
       row.available,
       row.total,
       row.requested,
-      row.shortfall,
+      row.issued,
       row.unmet,
       row.daysOfCover,
     ].join(','),
@@ -451,9 +474,13 @@ async function deadStock(filters: AnalyticsFilters): Promise<DeadStockRow[]> {
         componentScope(filters),
         lte(component.createdAt, filters.from),
         notInArray(component.id, requestedInWindow),
+        // Dead stock is unused stock on the shelf right now; a component with
+        // nothing available (whether out on an old loan or simply retired)
+        // is not idle, it is unavailable.
+        gt(component.availableQuantity, 0),
       ),
     )
-    .orderBy(desc(component.totalQuantity), component.name);
+    .orderBy(desc(component.availableQuantity), component.name);
   return rows.map((row) => ({
     ...row,
     lastRequestedAt:
@@ -584,9 +611,11 @@ function timeOut(loans: Loan[], window: Window): AnalyticsUtilisation['timeOut']
 
 /**
  * A loan due in the window is late if it came back after its due date, or
- * expired and is still out. Lateness is measured up to the end of the
- * window (or today, if sooner) whether or not the loan has come back since,
- * so a past window's numbers do not change later.
+ * is still out (any status short of a full return — ISSUED, PARTIALLY_ISSUED,
+ * PARTIALLY_RETURNED, EXPIRED, or mid-renewal) past that date. Lateness is
+ * measured up to the end of the window (or today, if sooner) whether or not
+ * the loan has come back since, so a past window's numbers do not change
+ * later.
  */
 function lateness(loans: Loan[], window: Window): AnalyticsUtilisation['lateness'] {
   const end = Math.min(window.to, Date.now());
@@ -598,7 +627,9 @@ function lateness(loans: Loan[], window: Window): AnalyticsUtilisation['lateness
         loan.requestId,
         (Math.min(loan.returnedAt, end) - loan.returnDueAt) / DAY_MS,
       );
-    } else if (loan.status === RequestStatus.EXPIRED) {
+    } else {
+      // Still out, regardless of exactly which open status: late only once
+      // its due date has actually passed.
       daysLateByLoan.set(loan.requestId, (end - loan.returnDueAt) / DAY_MS);
     }
   }

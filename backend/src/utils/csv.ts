@@ -1,6 +1,17 @@
+/**
+ * A field read by a spreadsheet app as a formula (leading =, +, -, @, or a
+ * tab/CR that can hide one after whitespace-trimming) gets a leading
+ * apostrophe, which every major spreadsheet app renders as plain text
+ * instead of evaluating. Guards every CSV export that goes through this
+ * helper against formula injection.
+ */
+function neutralizeFormula(value: string): string {
+  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+}
+
 export function escapeCsvField(value: unknown): string {
   if (value === null || value === undefined) return '';
-  const str = String(value);
+  const str = neutralizeFormula(String(value));
   if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
     return `"${str.replace(/"/g, '""')}"`;
   }

@@ -125,8 +125,9 @@ fun groupLoansByHolder(
 }
 
 /**
- * The components behind the Low stock tile: asked for in the period and
- * fewer on the shelf than were asked for (the backend's definition).
+ * The components behind the Low stock tile: issued in the period and under
+ * LOW_STOCK_COVER_DAYS of cover left — the backend's definition, shared with
+ * [coverUrgency] so this list and the tile always agree.
  */
 fun lowStockRows(
     rows: List<RestockRow>,
@@ -134,8 +135,7 @@ fun lowStockRows(
 ): List<RestockRow> {
     val needle = search.trim()
     return rows.filter { row ->
-        row.requested > 0 &&
-            row.available < row.requested &&
+        coverUrgency(row) != CoverUrgency.OK &&
             (needle.isEmpty() || row.name.contains(needle, ignoreCase = true))
     }
 }
