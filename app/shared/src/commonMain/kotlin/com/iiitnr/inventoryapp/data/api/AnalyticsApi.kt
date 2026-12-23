@@ -3,6 +3,7 @@ package com.iiitnr.inventoryapp.data.api
 import com.iiitnr.inventoryapp.data.models.AnalyticsDemand
 import com.iiitnr.inventoryapp.data.models.AnalyticsQuery
 import com.iiitnr.inventoryapp.data.models.AnalyticsSummary
+import com.iiitnr.inventoryapp.data.models.RestockResponse
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.HttpRequestBuilder
@@ -30,6 +31,27 @@ open class AnalyticsApi(
     ): AnalyticsDemand =
         client
             .get("$baseUrl/analytics/demand") {
+                bearer(token)
+                applyAnalyticsQuery(query)
+            }.body()
+
+    open suspend fun getRestock(
+        token: String,
+        query: AnalyticsQuery,
+    ): RestockResponse =
+        client
+            .get("$baseUrl/analytics/restock") {
+                bearer(token)
+                applyAnalyticsQuery(query)
+            }.body()
+
+    /** The restock list as CSV text, ranked exactly as [getRestock]. */
+    open suspend fun exportRestockCsv(
+        token: String,
+        query: AnalyticsQuery,
+    ): String =
+        client
+            .get("$baseUrl/analytics/restock/export/csv") {
                 bearer(token)
                 applyAnalyticsQuery(query)
             }.body()

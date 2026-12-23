@@ -26,12 +26,15 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,16 +54,21 @@ import com.iiitnr.inventoryapp.ui.components.common.WideContentWidth
 import com.iiitnr.inventoryapp.ui.components.common.handCursor
 import com.iiitnr.inventoryapp.ui.theme.LocalIsDarkTheme
 import com.iiitnr.inventoryapp.ui.theme.inventoryColors
+import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun AnalyticsScreen(
     onNavigateBack: () -> Unit,
+    onExportCsv: ((String) -> Boolean)? = null,
     viewModel: AnalyticsViewModel = koinViewModel(),
 ) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    val export = rememberRestockExport(viewModel, onExportCsv, snackbarHostState)
     ResponsiveContent(modifier = Modifier.fillMaxSize()) { widthClass ->
         val isCompact = widthClass == ScreenWidthClass.Compact
         Scaffold(
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 Column {
                     AppTopBar(
@@ -89,17 +97,56 @@ fun AnalyticsScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     AnalyticsFilterBar(viewModel = viewModel, isCompact = isCompact)
-                    AnalyticsBody(viewModel = viewModel, isCompact = isCompact)
+                    AnalyticsBody(
+                        viewModel = viewModel,
+                        isCompact = isCompact,
+                        onExportRestock = export.run,
+                        isExporting = export.isExporting,
+                    )
                 }
             }
         }
     }
 }
 
+/** The restock CSV export: null [run] when this platform cannot save files. */
+private class RestockExport(
+    val run: (() -> Unit)?,
+    val isExporting: Boolean,
+)
+
+@Composable
+private fun rememberRestockExport(
+    viewModel: AnalyticsViewModel,
+    save: ((String) -> Boolean)?,
+    snackbarHostState: SnackbarHostState,
+): RestockExport {
+    val scope = rememberCoroutineScope()
+    var isExporting by remember { mutableStateOf(false) }
+    val run: (() -> Unit)? =
+        save?.let {
+            {
+                isExporting = true
+                viewModel.exportRestockCsv { csv ->
+                    isExporting = false
+                    val saved = csv != null && it(csv)
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            if (saved) "Exported restock.csv" else "Failed to export restock.csv",
+                        )
+                    }
+                }
+            }
+        }
+    return RestockExport(run, isExporting)
+}
+
 @Composable
 private fun AnalyticsBody(
     viewModel: AnalyticsViewModel,
     isCompact: Boolean,
+    onExportRestock: (() -> Unit)?,
+    isExporting: Boolean,
 ) {
     val summary = viewModel.summary
     val error = viewModel.errorMessage
@@ -115,6 +162,12 @@ private fun AnalyticsBody(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(2.dp))
             }
             SummaryCards(summary = summary, isCompact = isCompact)
+            RestockSection(
+                rows = viewModel.restock,
+                canExport = onExportRestock != null,
+                isExporting = isExporting,
+                onExport = { onExportRestock?.invoke() },
+            )
             viewModel.demand?.let { DemandSection(demand = it, isCompact = isCompact) }
         }
     }

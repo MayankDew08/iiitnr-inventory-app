@@ -1,6 +1,12 @@
 import type { FastifyPluginCallback, FastifyRequest } from 'fastify';
 import { requireAdminOrLA } from '../middleware/auth.js';
-import { getDemand, getSummary, type AnalyticsFilters } from '../services/AnalyticsService.js';
+import {
+  getDemand,
+  getRestock,
+  getSummary,
+  restockCsv,
+  type AnalyticsFilters,
+} from '../services/AnalyticsService.js';
 import { getLabScopeForRole, toLabValue } from '../services/lab-scope.js';
 import { categoryValues } from '../utils/enums.js';
 import type { CategoryValue, UserRoleValue } from '../utils/enums.js';
@@ -64,6 +70,16 @@ const analyticsRoutes: FastifyPluginCallback = (app, _opts, done) => {
   app.get('/demand', { preHandler: requireAdminOrLA }, async (req) =>
     getDemand(await parseAnalyticsFilters(req)),
   );
+  app.get('/restock', { preHandler: requireAdminOrLA }, async (req) => ({
+    components: await getRestock(await parseAnalyticsFilters(req)),
+  }));
+  app.get('/restock/export/csv', { preHandler: requireAdminOrLA }, async (req, reply) => {
+    const csv = restockCsv(await getRestock(await parseAnalyticsFilters(req)));
+    return reply
+      .header('Content-Type', 'text/csv')
+      .header('Content-Disposition', 'attachment; filename="restock.csv"')
+      .send(csv);
+  });
   done();
 };
 

@@ -84,6 +84,12 @@ fun main() {
                             content = csvContent,
                         )
                     },
+                    onExportRestockCsv = { csvContent ->
+                        exportComponentsCsvDesktop(
+                            filename = "restock.csv",
+                            content = csvContent,
+                        )
+                    },
                     onImportComponentsCsv = { completion ->
                         val chooser =
                             JFileChooser().apply {

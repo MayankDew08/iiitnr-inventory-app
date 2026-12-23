@@ -37,6 +37,7 @@ fun main() {
                 },
                 onExportComponentsCsv = { csvContent -> exportCsvWeb("components.csv", csvContent) },
                 onExportRequestsCsv = { csvContent -> exportCsvWeb("requests.csv", csvContent) },
+                onExportRestockCsv = { csvContent -> exportCsvWeb("restock.csv", csvContent) },
                 onImportComponentsCsv = { completion -> pickCsvFileWeb(completion) },
             )
         }

@@ -10,6 +10,8 @@ import com.iiitnr.inventoryapp.data.models.ComponentDemand
 import com.iiitnr.inventoryapp.data.models.ComponentLocation
 import com.iiitnr.inventoryapp.data.models.DemandTrend
 import com.iiitnr.inventoryapp.data.models.OverdueSummary
+import com.iiitnr.inventoryapp.data.models.RestockResponse
+import com.iiitnr.inventoryapp.data.models.RestockRow
 import com.iiitnr.inventoryapp.data.models.TrendPoint
 import com.iiitnr.inventoryapp.data.storage.TokenManager
 import io.ktor.client.HttpClient
@@ -132,6 +134,38 @@ class AnalyticsViewModelTest {
         assertEquals(false, viewModel.errorMessage.isNullOrBlank())
     }
 
+    @Test
+    fun keepsTheRestockListInTheOrderTheBackendRankedIt() {
+        api.restock = listOf(restockRow("c-empty", daysOfCover = 0.0), restockRow("c-low", daysOfCover = 10.0))
+
+        val viewModel = viewModel()
+
+        assertEquals(listOf("c-empty", "c-low"), viewModel.restock.map { it.componentId })
+        assertEquals(api.queries, api.restockQueries)
+    }
+
+    @Test
+    fun exportsTheRestockCsvForTheCurrentFilters() {
+        val viewModel = viewModel()
+        viewModel.selectLab(ComponentLocation.IOT_LAB)
+        var exported: String? = null
+
+        viewModel.exportRestockCsv { exported = it }
+
+        assertEquals("csv-for-IoT_Lab", exported)
+    }
+
+    @Test
+    fun aFailedExportReportsNothingToSave() {
+        val viewModel = viewModel()
+        api.failCsvWith = IllegalStateException("boom")
+        var exported: String? = "untouched"
+
+        viewModel.exportRestockCsv { exported = it }
+
+        assertNull(exported)
+    }
+
     private class FakeTokenManager : TokenManager {
         private val _token = MutableStateFlow<String?>("token")
         override val token: Flow<String?> = _token
@@ -150,6 +184,26 @@ class AnalyticsViewModelTest {
         var summary: AnalyticsSummary = summary()
         var failWith: Throwable? = null
         val demandQueries = mutableListOf<AnalyticsQuery>()
+        val restockQueries = mutableListOf<AnalyticsQuery>()
+        var restock: List<RestockRow> = emptyList()
+        var failCsvWith: Throwable? = null
+
+        override suspend fun getRestock(
+            token: String,
+            query: AnalyticsQuery,
+        ): RestockResponse {
+            restockQueries += query
+            return RestockResponse(restock)
+        }
+
+        override suspend fun exportRestockCsv(
+            token: String,
+            query: AnalyticsQuery,
+        ): String {
+            failCsvWith?.let { throw it }
+            return "csv-for-${query.lab}"
+        }
+
         var failDemandWith: Throwable? = null
 
         override suspend fun getDemand(
@@ -197,3 +251,19 @@ private fun demand() =
         byCategory = emptyList(),
         byLab = emptyList(),
     )
+
+private fun restockRow(
+    id: String,
+    daysOfCover: Double,
+) = RestockRow(
+    componentId = id,
+    name = id,
+    lab = "IoT_Lab",
+    category = null,
+    available = 1,
+    total = 5,
+    requested = 3,
+    shortfall = 2,
+    unmet = 0,
+    daysOfCover = daysOfCover,
+)

@@ -13,6 +13,7 @@ import com.iiitnr.inventoryapp.data.models.AnalyticsSummary
 import com.iiitnr.inventoryapp.data.models.AppError
 import com.iiitnr.inventoryapp.data.models.ComponentCategory
 import com.iiitnr.inventoryapp.data.models.ComponentLocation
+import com.iiitnr.inventoryapp.data.models.RestockRow
 import com.iiitnr.inventoryapp.data.storage.TokenManager
 import com.iiitnr.inventoryapp.utils.toAppError
 import kotlinx.coroutines.CancellationException
@@ -46,6 +47,10 @@ class AnalyticsViewModel(
     var summary by mutableStateOf<AnalyticsSummary?>(null)
         private set
     var demand by mutableStateOf<AnalyticsDemand?>(null)
+        private set
+
+    /** Ranked by the backend (fewest days of cover first); never re-sorted here. */
+    var restock by mutableStateOf<List<RestockRow>>(emptyList())
         private set
     var isLoading by mutableStateOf(false)
         private set
@@ -87,6 +92,21 @@ class AnalyticsViewModel(
             category = category?.label,
         )
 
+    /** Fetches the restock CSV for the current filters; [onResult] gets null on failure. */
+    @Suppress("TooGenericExceptionCaught")
+    fun exportRestockCsv(onResult: (String?) -> Unit) {
+        viewModelScope.launch {
+            val csv =
+                try {
+                    tokenManager.token.first()?.let { api.exportRestockCsv(it, query()) }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    null
+                }
+            onResult(csv)
+        }
+    }
+
     // Broad catch is deliberate: toAppError() classifies every failure
     // (HTTP, network, serialization) centrally, matching the other screens.
     @Suppress("TooGenericExceptionCaught")
@@ -107,8 +127,10 @@ class AnalyticsViewModel(
                         coroutineScope {
                             val summaryResult = async { api.getSummary(token, query) }
                             val demandResult = async { api.getDemand(token, query) }
+                            val restockResult = async { api.getRestock(token, query) }
                             summary = summaryResult.await()
                             demand = demandResult.await()
+                            restock = restockResult.await().components
                         }
                         labOptions = summary?.scopeLabs.orEmpty().mapNotNull(ComponentLocation::fromRaw)
                     }
@@ -117,6 +139,7 @@ class AnalyticsViewModel(
                     // Show the error, not a half-updated screen.
                     summary = null
                     demand = null
+                    restock = emptyList()
                     val appError = e.toAppError()
                     // Unauthorized is handled globally by the login redirect.
                     if (appError !is AppError.Unauthorized) errorMessage = appError.message

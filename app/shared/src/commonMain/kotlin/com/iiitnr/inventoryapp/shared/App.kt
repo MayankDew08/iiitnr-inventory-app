@@ -78,6 +78,7 @@ fun App(
     onGoogleSignInClick: ((String?) -> Unit) -> Unit = {},
     onExportComponentsCsv: ((String) -> Boolean)? = null,
     onExportRequestsCsv: ((String) -> Boolean)? = null,
+    onExportRestockCsv: ((String) -> Boolean)? = null,
     onImportComponentsCsv: (((String?) -> Unit) -> Unit)? = null,
     tokenManager: TokenManager = koinInject(),
     whatsNewSettings: WhatsNewSettings = koinInject(),
@@ -265,7 +266,10 @@ fun App(
                                 )
                             }
                             composable("analytics") {
-                                AnalyticsScreen(onNavigateBack = { navController.popBackStack() })
+                                AnalyticsScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onExportCsv = onExportRestockCsv,
+                                )
                             }
                             composable("fines_admin") {
                                 FinesAdminScreen(

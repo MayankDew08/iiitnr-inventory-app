@@ -78,3 +78,26 @@ data class AnalyticsDemand(
     val byCategory: List<CategoryDemand>,
     val byLab: List<LabDemand>,
 )
+
+@Serializable
+data class RestockRow(
+    val componentId: String,
+    val name: String,
+    val lab: String,
+    val category: String? = null,
+    val available: Int,
+    val total: Int,
+    /** Units requested in the window, any outcome. */
+    val requested: Int,
+    /** How far the shelf is below that demand. */
+    val shortfall: Int,
+    /** Units asked for on issued requests but never handed over. */
+    val unmet: Int,
+    /** Days the shelf lasts at the window's average daily demand. */
+    val daysOfCover: Double,
+)
+
+@Serializable
+data class RestockResponse(
+    val components: List<RestockRow>,
+)

@@ -539,3 +539,129 @@ describe('GET /analytics/demand', () => {
     ]);
   });
 });
+
+/** Restock fixtures, all IoT, default 30-day window. */
+async function seedRestockFixtures() {
+  // A: 2 left, 6 asked for -> 0.2/day -> 10 days of cover, 4 short.
+  const a = await createComponent({
+    name: 'Alpha sensor',
+    totalQuantity: 10,
+    availableQuantity: 2,
+    category: ComponentCategory.Sensors,
+  });
+  // B: 20 left, 3 asked for -> 0.1/day -> 200 days of cover.
+  const b = await createComponent({ name: 'Beta board', totalQuantity: 20, availableQuantity: 20 });
+  // C: none left, 2 asked for -> 0 days of cover, 2 short.
+  const c = await createComponent({ name: 'Gamma relay', totalQuantity: 5, availableQuantity: 0 });
+  // D: plenty, never asked for -> not on the list.
+  await createComponent({ name: 'Delta spare', totalQuantity: 50, availableQuantity: 50 });
+  if (!a || !b || !c) throw new Error('fixture components not created');
+  const base = { userId: studentId, targetFacultyId: facultyId, projectTitle: 'Restock' };
+  // A: issued 1 of 4 (3 unmet) + a pending 2 (not unmet: never issued).
+  await createRequest({
+    ...base,
+    status: 'PARTIALLY_ISSUED',
+    createdAt: daysAgo(6),
+    fulfilledAt: daysAgo(5),
+    items: [{ componentId: a.id, quantity: 4, fulfilledQuantity: 1 }],
+  });
+  await createRequest({
+    ...base,
+    status: 'PENDING',
+    createdAt: daysAgo(2),
+    items: [{ componentId: a.id, quantity: 2 }],
+  });
+  await createRequest({
+    ...base,
+    status: 'PENDING',
+    createdAt: daysAgo(3),
+    items: [{ componentId: b.id, quantity: 3 }],
+  });
+  // C: issued with nothing on the shelf -> 2 unmet.
+  await createRequest({
+    ...base,
+    status: 'ISSUED',
+    createdAt: daysAgo(8),
+    fulfilledAt: daysAgo(7),
+    items: [{ componentId: c.id, quantity: 2, fulfilledQuantity: 0 }],
+  });
+  return { a, b, c };
+}
+
+describe('GET /analytics/restock', () => {
+  test('ranks components with demand by days of cover, fewest first', async () => {
+    const { a, b, c } = await seedRestockFixtures();
+
+    const res = await get('/analytics/restock', adminToken);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json().components).toEqual([
+      {
+        componentId: c.id,
+        name: 'Gamma relay',
+        lab: Location.IoT_Lab,
+        category: null,
+        available: 0,
+        total: 5,
+        requested: 2,
+        shortfall: 2,
+        unmet: 2,
+        daysOfCover: 0,
+      },
+      {
+        componentId: a.id,
+        name: 'Alpha sensor',
+        lab: Location.IoT_Lab,
+        category: ComponentCategory.Sensors,
+        available: 2,
+        total: 10,
+        requested: 6,
+        shortfall: 4,
+        unmet: 3,
+        daysOfCover: 10,
+      },
+      {
+        componentId: b.id,
+        name: 'Beta board',
+        lab: Location.IoT_Lab,
+        category: null,
+        available: 20,
+        total: 20,
+        requested: 3,
+        shortfall: 0,
+        unmet: 0,
+        daysOfCover: 200,
+      },
+    ]);
+  });
+
+  test('an LA outside the lab sees an empty list', async () => {
+    await seedRestockFixtures();
+
+    const res = await get('/analytics/restock', laRoboToken);
+
+    expect(res.json().components).toEqual([]);
+  });
+
+  test('exports the same ranked list as CSV', async () => {
+    await seedRestockFixtures();
+
+    const res = await get('/analytics/restock/export/csv', adminToken);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toContain('text/csv');
+    expect(res.headers['content-disposition']).toContain('restock.csv');
+    expect(res.body.split('\n')).toEqual([
+      'Component,Lab,Category,Available,Total,Requested,Shortfall,Unmet,Days of cover',
+      'Gamma relay,IoT Lab,,0,5,2,2,2,0',
+      'Alpha sensor,IoT Lab,Sensors,2,10,6,4,3,10',
+      'Beta board,IoT Lab,,20,20,3,0,0,200',
+    ]);
+  });
+
+  test('students cannot export the restock list', async () => {
+    const res = await get('/analytics/restock/export/csv', studentToken);
+
+    expect(res.statusCode).toBe(403);
+  });
+});

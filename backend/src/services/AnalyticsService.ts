@@ -3,6 +3,7 @@ import { db } from '../drizzle/db.js';
 import { component, request, requestItem } from '../drizzle/schema.js';
 import { RequestStatus } from '../utils/enums.js';
 import type { CategoryValue, LocationValue, RequestStatusValue } from '../utils/enums.js';
+import { escapeCsvField } from '../utils/csv.js';
 import { ACTIVE_LOAN_STATUSES } from './request-expiry.js';
 
 /**
@@ -257,4 +258,79 @@ function fillBuckets(
     points.push({ start: key, requested: totals.get(key) ?? 0 });
   }
   return points;
+}
+
+export interface RestockRow {
+  componentId: string;
+  name: string;
+  lab: LocationValue;
+  category: CategoryValue | null;
+  available: number;
+  total: number;
+  /** Units requested in the window, any outcome. */
+  requested: number;
+  /** How far the shelf is below that demand. */
+  shortfall: number;
+  /** Units asked for on issued requests but never handed over. */
+  unmet: number;
+  /** Days the shelf lasts at the window's average daily demand. */
+  daysOfCover: number;
+}
+
+/**
+ * Components with demand in the window, fewest days of cover first. Only
+ * components someone asked for are listed: no demand, no restock pressure.
+ */
+export async function getRestock(filters: AnalyticsFilters): Promise<RestockRow[]> {
+  if (filters.labs.length === 0) return [];
+
+  const requested = sql<number>`sum(${requestItem.quantity})::int`;
+  const unmet = sql<number>`coalesce(sum(case when ${request.fulfilledAt} is not null then greatest(${requestItem.quantity} - ${requestItem.fulfilledQuantity}, 0) else 0 end), 0)::int`;
+  const rows = await db
+    .select({
+      componentId: component.id,
+      name: component.name,
+      lab: component.location,
+      category: component.category,
+      available: component.availableQuantity,
+      total: component.totalQuantity,
+      requested,
+      unmet,
+    })
+    .from(component)
+    .innerJoin(requestItem, eq(requestItem.componentId, component.id))
+    .innerJoin(request, eq(request.id, requestItem.requestId))
+    .where(and(componentScope(filters), inWindow(filters)))
+    .groupBy(component.id)
+    .having(sql`${requested} > 0`);
+
+  const windowDays = Math.max((Date.parse(filters.to) - Date.parse(filters.from)) / DAY_MS, 1);
+  return rows
+    .map((row) => ({
+      ...row,
+      shortfall: Math.max(row.requested - row.available, 0),
+      daysOfCover: Math.round(((row.available * windowDays) / row.requested) * 10) / 10,
+    }))
+    .sort(
+      (x, y) =>
+        x.daysOfCover - y.daysOfCover || y.requested - x.requested || x.name.localeCompare(y.name),
+    );
+}
+
+export function restockCsv(rows: RestockRow[]): string {
+  const header = 'Component,Lab,Category,Available,Total,Requested,Shortfall,Unmet,Days of cover';
+  const lines = rows.map((row) =>
+    [
+      escapeCsvField(row.name),
+      escapeCsvField(row.lab.replace(/_/g, ' ')),
+      escapeCsvField(row.category),
+      row.available,
+      row.total,
+      row.requested,
+      row.shortfall,
+      row.unmet,
+      row.daysOfCover,
+    ].join(','),
+  );
+  return [header, ...lines].join('\n');
 }

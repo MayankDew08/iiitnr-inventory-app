@@ -94,6 +94,13 @@ class MainActivity : ComponentActivity() {
                             content = csvContent,
                         )
                     },
+                    onExportRestockCsv = { csvContent ->
+                        exportComponentsCsvAndroid(
+                            context = this@MainActivity,
+                            filename = "restock.csv",
+                            content = csvContent,
+                        )
+                    },
                     onImportComponentsCsv = { completion ->
                         pendingCsvImportCallback = completion
                         csvImportLauncher.launch("text/*")

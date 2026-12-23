@@ -8,15 +8,23 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +38,9 @@ import androidx.compose.ui.unit.dp
 import com.iiitnr.inventoryapp.data.models.AnalyticsDemand
 import com.iiitnr.inventoryapp.data.models.ComponentLocation
 import com.iiitnr.inventoryapp.data.models.DemandTrend
+import com.iiitnr.inventoryapp.data.models.RestockRow
+import com.iiitnr.inventoryapp.ui.components.common.handCursor
+import com.iiitnr.inventoryapp.ui.theme.inventoryColors
 
 /** A titled neutral card, per docs/ui-conventions.md. */
 @Composable
@@ -257,3 +268,95 @@ private fun TrendLine(
         values.indices.forEach { i -> drawCircle(lineColor, radius = 3.dp.toPx(), center = point(i)) }
     }
 }
+
+/** Rows shown on screen; the CSV export always has the full list. */
+private const val RESTOCK_ROWS_SHOWN = 15
+
+@Composable
+internal fun RestockSection(
+    rows: List<RestockRow>,
+    canExport: Boolean,
+    isExporting: Boolean,
+    onExport: () -> Unit,
+) {
+    SectionCard(
+        title = "Restock list",
+        subtitle = "Components people asked for, fewest days of stock left first",
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        if (canExport) ExportCsvButton(enabled = rows.isNotEmpty(), isExporting = isExporting, onClick = onExport)
+        if (rows.isEmpty()) {
+            EmptyNote("Nothing was requested in this period.")
+            return@SectionCard
+        }
+        rows.take(RESTOCK_ROWS_SHOWN).forEachIndexed { index, row ->
+            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            RestockRowItem(row)
+        }
+        if (rows.size > RESTOCK_ROWS_SHOWN) {
+            EmptyNote("Showing $RESTOCK_ROWS_SHOWN of ${rows.size}. Export the CSV for the full list.")
+        }
+    }
+}
+
+@Composable
+private fun ExportCsvButton(
+    enabled: Boolean,
+    isExporting: Boolean,
+    onClick: () -> Unit,
+) {
+    TextButton(
+        onClick = onClick,
+        enabled = enabled && !isExporting,
+        modifier = Modifier.handCursor(),
+    ) {
+        Icon(Icons.Outlined.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(if (isExporting) "Exporting…" else "Export CSV")
+    }
+}
+
+@Composable
+private fun RestockRowItem(row: RestockRow) {
+    val colors = MaterialTheme.inventoryColors
+    val coverColor =
+        when {
+            row.daysOfCover < URGENT_COVER_DAYS -> colors.danger
+            row.shortfall > 0 -> colors.warning
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = row.name,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = restockDetail(row),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(
+            text = coverLabel(row.daysOfCover),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = coverColor,
+        )
+    }
+}
+
+private fun restockDetail(row: RestockRow): String =
+    buildString {
+        append(ComponentLocation.labelOf(row.lab))
+        append(" · ${row.available} of ${row.total} on the shelf · ${row.requested} requested")
+        if (row.shortfall > 0) append(" · ${row.shortfall} short")
+        if (row.unmet > 0) append(" · ${row.unmet} not handed over")
+    }

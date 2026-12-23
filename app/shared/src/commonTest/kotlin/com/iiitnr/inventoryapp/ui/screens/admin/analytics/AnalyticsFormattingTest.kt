@@ -25,4 +25,12 @@ class AnalyticsFormattingTest {
         assertEquals(1f, shareOfMax(10, 10))
         assertEquals(0f, shareOfMax(3, 0))
     }
+
+    @Test
+    fun coverIsDescribedInWholeDays() {
+        assertEquals("Out of stock", coverLabel(0.0))
+        assertEquals("Under 1 day", coverLabel(0.4))
+        assertEquals("1 day", coverLabel(1.6))
+        assertEquals("12 days", coverLabel(12.9))
+    }
 }

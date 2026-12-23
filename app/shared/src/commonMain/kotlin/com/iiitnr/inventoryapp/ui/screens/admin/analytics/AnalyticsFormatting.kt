@@ -27,3 +27,17 @@ fun shareOfMax(
     value: Int,
     max: Int,
 ): Float = if (max <= 0) 0f else (value.toFloat() / max).coerceIn(0f, 1f)
+
+/** How long the shelf lasts, for the restock list: "Out of stock", "Under 1 day", "1 day", "12 days". */
+fun coverLabel(daysOfCover: Double): String =
+    when {
+        daysOfCover <= 0.0 -> "Out of stock"
+        daysOfCover < 1.0 -> "Under 1 day"
+        else -> {
+            val days = daysOfCover.toInt()
+            if (days == 1) "1 day" else "$days days"
+        }
+    }
+
+/** Below this many days of cover a component is flagged as urgent in the restock list. */
+const val URGENT_COVER_DAYS = 7.0
