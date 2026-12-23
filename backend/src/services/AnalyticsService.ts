@@ -158,7 +158,12 @@ export type TrendBucket = 'week' | 'month';
 export interface AnalyticsDemand {
   topComponents: ComponentDemand[];
   trend: { bucket: TrendBucket; points: { start: string; requested: number }[] };
-  byCategory: { category: CategoryValue | null; requested: number }[];
+  /** Every category with demand, each listing all of its components with demand. */
+  byCategory: {
+    category: CategoryValue | null;
+    requested: number;
+    components: ComponentDemand[];
+  }[];
   byLab: { lab: LocationValue; requested: number }[];
 }
 
@@ -194,7 +199,7 @@ export async function getDemand(filters: AnalyticsFilters): Promise<AnalyticsDem
   const items = demandItems(filters);
   const requested = sql<number>`sum(${items.quantity})::int`;
   const bucketStart = sql<string>`to_char(date_trunc(${bucket}, ${items.createdAt}), 'YYYY-MM-DD')`;
-  const [topComponents, trendRows, byCategory, byLab] = await Promise.all([
+  const [allComponents, trendRows, categoryTotals, byLab] = await Promise.all([
     db
       .select({
         componentId: items.componentId,
@@ -205,8 +210,7 @@ export async function getDemand(filters: AnalyticsFilters): Promise<AnalyticsDem
       })
       .from(items)
       .groupBy(items.componentId, items.name, items.lab, items.category)
-      .orderBy(sql`${requested} desc`, items.name)
-      .limit(TOP_COMPONENTS),
+      .orderBy(sql`${requested} desc`, items.name),
     db
       .select({ start: bucketStart, requested })
       .from(items)
@@ -223,8 +227,13 @@ export async function getDemand(filters: AnalyticsFilters): Promise<AnalyticsDem
       .orderBy(sql`${requested} desc`),
   ]);
   const totals = new Map(trendRows.map((row) => [row.start, row.requested]));
+  const byCategory = categoryTotals.map((total) => ({
+    ...total,
+    // allComponents is already most-requested first, so each list is too.
+    components: allComponents.filter((c) => c.category === total.category),
+  }));
   return {
-    topComponents,
+    topComponents: allComponents.slice(0, TOP_COMPONENTS),
     trend: { bucket, points: fillBuckets(filters, bucket, totals) },
     byCategory,
     byLab,
@@ -359,6 +368,8 @@ export interface DeadStockRow {
   category: CategoryValue | null;
   total: number;
   available: number;
+  /** When anyone last asked for it, in any period; null if never. */
+  lastRequestedAt: string | null;
 }
 
 export interface MedianGroup {
@@ -396,7 +407,16 @@ async function deadStock(filters: AnalyticsFilters): Promise<DeadStockRow[]> {
     .from(requestItem)
     .innerJoin(request, eq(request.id, requestItem.requestId))
     .where(inWindow(filters));
-  return db
+  const lastRequested = db
+    .select({
+      componentId: requestItem.componentId,
+      at: sql<string>`max(${request.createdAt})`.as('last_requested_at'),
+    })
+    .from(requestItem)
+    .innerJoin(request, eq(request.id, requestItem.requestId))
+    .groupBy(requestItem.componentId)
+    .as('last_requested');
+  const rows = await db
     .select({
       componentId: component.id,
       name: component.name,
@@ -404,8 +424,10 @@ async function deadStock(filters: AnalyticsFilters): Promise<DeadStockRow[]> {
       category: component.category,
       total: component.totalQuantity,
       available: component.availableQuantity,
+      lastRequestedAt: lastRequested.at,
     })
     .from(component)
+    .leftJoin(lastRequested, eq(lastRequested.componentId, component.id))
     .where(
       and(
         componentScope(filters),
@@ -414,6 +436,11 @@ async function deadStock(filters: AnalyticsFilters): Promise<DeadStockRow[]> {
       ),
     )
     .orderBy(desc(component.totalQuantity), component.name);
+  return rows.map((row) => ({
+    ...row,
+    lastRequestedAt:
+      row.lastRequestedAt === null ? null : new Date(utcMs(row.lastRequestedAt)).toISOString(),
+  }));
 }
 
 /** One row per (loan, component) for loans that came back or fell due in the window. */

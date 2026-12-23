@@ -444,6 +444,24 @@ async function seedDemandFixtures() {
 }
 
 describe('GET /analytics/demand', () => {
+  test('each category lists every component asked for in it, most requested first', async () => {
+    const { sensor, relay, servo } = await seedDemandFixtures();
+
+    const res = await get('/analytics/demand', adminToken);
+
+    const components = (category: string) =>
+      res
+        .json()
+        .byCategory.find((c: { category: string }) => c.category === category)
+        .components.map((c: { componentId: string; requested: number }) => [
+          c.componentId,
+          c.requested,
+        ]);
+    expect(components(ComponentCategory.Actuators)).toEqual([[relay.id, 7]]);
+    expect(components(ComponentCategory.Sensors)).toEqual([[sensor.id, 5]]);
+    expect(components(ComponentCategory.Others)).toEqual([[servo.id, 1]]);
+  });
+
   test('an LA only sees demand for their own labs', async () => {
     await seedDemandFixtures();
 
@@ -528,10 +546,15 @@ describe('GET /analytics/demand', () => {
       lab: Location.IoT_Lab,
       category: ComponentCategory.Actuators,
     });
-    expect(body.byCategory).toEqual([
-      { category: ComponentCategory.Actuators, requested: 7 },
-      { category: ComponentCategory.Sensors, requested: 5 },
-      { category: ComponentCategory.Others, requested: 1 },
+    expect(
+      body.byCategory.map((c: { category: string; requested: number }) => [
+        c.category,
+        c.requested,
+      ]),
+    ).toEqual([
+      [ComponentCategory.Actuators, 7],
+      [ComponentCategory.Sensors, 5],
+      [ComponentCategory.Others, 1],
     ]);
     expect(body.byLab).toEqual([
       { lab: Location.IoT_Lab, requested: 12 },
@@ -744,6 +767,7 @@ describe('GET /analytics/utilisation', () => {
         category: ComponentCategory.Others,
         total: 8,
         available: 8,
+        lastRequestedAt: null,
       },
       {
         componentId: roboArm.id,
@@ -752,8 +776,36 @@ describe('GET /analytics/utilisation', () => {
         category: null,
         total: 3,
         available: 3,
+        lastRequestedAt: null,
       },
     ]);
+  });
+
+  test('says when each dead-stock component was last asked for, or that it never was', async () => {
+    const { dusty } = await seedUtilisationFixtures();
+    await createRequest({
+      userId: studentId,
+      targetFacultyId: facultyId,
+      projectTitle: 'Old ask',
+      status: 'RETURNED',
+      createdAt: '2026-09-15T10:00:00.000Z',
+      items: [{ componentId: dusty.id, quantity: 1 }],
+    });
+
+    const res = await get(`/analytics/utilisation?${UTILISATION_WINDOW}`, adminToken);
+
+    const lastRequested = Object.fromEntries(
+      res
+        .json()
+        .deadStock.map((c: { name: string; lastRequestedAt: string | null }) => [
+          c.name,
+          c.lastRequestedAt,
+        ]),
+    );
+    expect(lastRequested).toEqual({
+      'Dusty kit': '2026-09-15T10:00:00.000Z',
+      'Robo arm': null,
+    });
   });
 
   test('reports the median time out for loans returned in the window, by lab and component', async () => {
