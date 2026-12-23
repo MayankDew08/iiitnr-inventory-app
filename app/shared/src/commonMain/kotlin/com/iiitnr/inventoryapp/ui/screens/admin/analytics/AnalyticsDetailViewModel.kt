@@ -8,7 +8,6 @@ import androidx.lifecycle.viewModelScope
 import com.iiitnr.inventoryapp.data.api.AnalyticsApi
 import com.iiitnr.inventoryapp.data.models.AppError
 import com.iiitnr.inventoryapp.data.models.LoanRow
-import com.iiitnr.inventoryapp.data.models.LoanState
 import com.iiitnr.inventoryapp.data.models.RestockRow
 import com.iiitnr.inventoryapp.data.storage.TokenManager
 import com.iiitnr.inventoryapp.utils.toAppError
@@ -54,6 +53,12 @@ class AnalyticsDetailViewModel(
         load()
     }
 
+    /** The same restock CSV as the dashboard, for this page's filters. */
+    fun exportRestockCsv(onResult: (CsvExport) -> Unit) {
+        val query = (filters ?: DashboardFilters()).toQuery(now())
+        viewModelScope.launch { onResult(fetchRestockCsv(tokenManager, api, query)) }
+    }
+
     // Broad catch is deliberate: toAppError() classifies every failure centrally.
     @Suppress("TooGenericExceptionCaught")
     fun load() {
@@ -67,10 +72,11 @@ class AnalyticsDetailViewModel(
                 if (token == null) {
                     errorMessage = "No authentication token"
                 } else {
-                    when (detail) {
-                        AnalyticsDetail.ON_LOAN -> loans = api.getLoans(token, LoanState.ACTIVE, query)
-                        AnalyticsDetail.OVERDUE -> loans = api.getLoans(token, LoanState.OVERDUE, query)
-                        AnalyticsDetail.LOW_STOCK -> restock = api.getRestock(token, query).components
+                    val state = detail.loanState
+                    if (state != null) {
+                        loans = api.getLoans(token, state, query)
+                    } else {
+                        restock = api.getRestock(token, query).components
                     }
                 }
             } catch (e: Exception) {

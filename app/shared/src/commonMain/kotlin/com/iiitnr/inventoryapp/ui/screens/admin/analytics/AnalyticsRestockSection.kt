@@ -139,7 +139,7 @@ private fun UrgencyPill(
 }
 
 @Composable
-private fun ExportCsvButton(
+internal fun ExportCsvButton(
     enabled: Boolean,
     isExporting: Boolean,
     onClick: () -> Unit,

@@ -284,13 +284,12 @@ fun App(
                             composable(
                                 route = ANALYTICS_DETAIL_ROUTE,
                                 arguments =
-                                    listOf("detail", "range", "lab", "category").map { name ->
-                                        navArgument(name) {
-                                            type = NavType.StringType
-                                            nullable = name != "detail"
-                                            if (name != "detail") defaultValue = null
-                                        }
-                                    },
+                                    listOf(
+                                        navArgument("detail") { type = NavType.StringType },
+                                        optionalStringArgument("range"),
+                                        optionalStringArgument("lab"),
+                                        optionalStringArgument("category"),
+                                    ),
                             ) { backStackEntry ->
                                 val args = backStackEntry.arguments
                                 val detail = analyticsDetailFrom(args?.read { getStringOrNull("detail") })
@@ -304,6 +303,7 @@ fun App(
                                                 category = args?.read { getStringOrNull("category") },
                                             ),
                                         onNavigateBack = { navController.popBackStack() },
+                                        onExportCsv = onExportRestockCsv,
                                     )
                                 }
                             }
@@ -367,14 +367,7 @@ fun App(
                             }
                             composable(
                                 route = "requests?status={status}",
-                                arguments =
-                                    listOf(
-                                        navArgument("status") {
-                                            type = NavType.StringType
-                                            nullable = true
-                                            defaultValue = null
-                                        },
-                                    ),
+                                arguments = listOf(optionalStringArgument("status")),
                             ) { backStackEntry ->
                                 val status = backStackEntry.arguments?.read { getStringOrNull("status") }
                                 RequestsScreen(
@@ -546,3 +539,11 @@ private fun DemoRoleSwitchHost(
         onDismiss = onDismiss,
     )
 }
+
+/** A query argument that may be left out of the route. */
+private fun optionalStringArgument(name: String) =
+    navArgument(name) {
+        type = NavType.StringType
+        nullable = true
+        defaultValue = null
+    }

@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.iiitnr.inventoryapp.data.api.AnalyticsApi
 import com.iiitnr.inventoryapp.data.models.AnalyticsDemand
+import com.iiitnr.inventoryapp.data.models.AnalyticsQuery
 import com.iiitnr.inventoryapp.data.models.AnalyticsRange
 import com.iiitnr.inventoryapp.data.models.AnalyticsSummary
 import com.iiitnr.inventoryapp.data.models.AnalyticsUtilisation
@@ -94,21 +95,8 @@ class AnalyticsViewModel(
     /** Fetches the restock CSV for the current filters. */
     @Suppress("TooGenericExceptionCaught")
     fun exportRestockCsv(onResult: (CsvExport) -> Unit) {
-        viewModelScope.launch {
-            val result =
-                try {
-                    val token = tokenManager.token.first()
-                    if (token == null) {
-                        CsvExport.Failed("No authentication token")
-                    } else {
-                        CsvExport.Ready(api.exportRestockCsv(token, query()))
-                    }
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    CsvExport.Failed(e.toAppError().message)
-                }
-            onResult(result)
-        }
+        val query = query()
+        viewModelScope.launch { onResult(fetchRestockCsv(tokenManager, api, query)) }
     }
 
     // Broad catch is deliberate: toAppError() classifies every failure
@@ -157,6 +145,30 @@ class AnalyticsViewModel(
             }
     }
 }
+
+/**
+ * Asks the backend for the restock CSV; shared by the dashboard and the Low stock page.
+ * The broad catch is deliberate: toAppError() classifies every failure centrally.
+ */
+@Suppress("TooGenericExceptionCaught")
+internal suspend fun fetchRestockCsv(
+    tokenManager: TokenManager,
+    api: AnalyticsApi,
+    query: AnalyticsQuery,
+): CsvExport =
+    try {
+        val token = tokenManager.token.first()
+        if (token ==
+            null
+        ) {
+            CsvExport.Failed("No authentication token")
+        } else {
+            CsvExport.Ready(api.exportRestockCsv(token, query))
+        }
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        CsvExport.Failed(e.toAppError().message)
+    }
 
 /** Outcome of asking the backend for a CSV export. */
 sealed interface CsvExport {

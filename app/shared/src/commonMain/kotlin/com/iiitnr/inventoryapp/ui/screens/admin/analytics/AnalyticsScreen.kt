@@ -58,7 +58,7 @@ fun AnalyticsScreen(
     viewModel: AnalyticsViewModel = koinViewModel(),
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
-    val export = rememberRestockExport(viewModel, onExportCsv, snackbarHostState)
+    val export = rememberRestockExport(viewModel::exportRestockCsv, onExportCsv, snackbarHostState)
     ResponsiveContent(modifier = Modifier.fillMaxSize()) { widthClass ->
         val isCompact = widthClass == ScreenWidthClass.Compact
         Scaffold(
@@ -107,14 +107,14 @@ fun AnalyticsScreen(
 }
 
 /** The restock CSV export: null [run] when this platform cannot save files. */
-private class RestockExport(
+internal class RestockExport(
     val run: (() -> Unit)?,
     val isExporting: Boolean,
 )
 
 @Composable
-private fun rememberRestockExport(
-    viewModel: AnalyticsViewModel,
+internal fun rememberRestockExport(
+    export: ((CsvExport) -> Unit) -> Unit,
     save: ((String) -> Boolean)?,
     snackbarHostState: SnackbarHostState,
 ): RestockExport {
@@ -124,7 +124,7 @@ private fun rememberRestockExport(
         save?.let {
             {
                 isExporting = true
-                viewModel.exportRestockCsv { result ->
+                export { result ->
                     isExporting = false
                     val message =
                         when (result) {

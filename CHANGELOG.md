@@ -21,7 +21,7 @@ preserved; grouping the file the same way just makes it easier to read.
 # Changelog
 
 ## Unreleased
-- new: Lab assistants and admins have an Analytics screen (Profile → Analytics) showing what is being asked for, which components will run out first, what nobody uses, and how often loans come back late, filtered by period, lab and category; the restock list can be exported as CSV
+- new: Lab assistants and admins have an Analytics screen (Profile → Analytics) showing what is being asked for, which components will run out first, what nobody uses, and how often loans come back late, filtered by period, lab and category. Tap a chart to read its numbers, tap a category to see its components, and tap a tile to see who holds what is on loan or overdue, or every component running short; the restock list can be exported as CSV
 - security: Lab assistants now only see and verify payments and fines for their own labs; admins still see and act on every lab
 - new: A demo server can now be explored without a Google account — pick Student, Faculty, Lab assistant, Admin or Pending on the login screen, switch roles instantly from the banner while you explore, and the data resets itself on a schedule so every visit starts from the same clean slate
 - ui: In demo mode a small banner shows when the demo data resets next and which role you are currently exploring as

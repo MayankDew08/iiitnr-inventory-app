@@ -18,14 +18,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.iiitnr.inventoryapp.data.models.ComponentLocation
 import com.iiitnr.inventoryapp.data.models.LoanHolder
 import com.iiitnr.inventoryapp.data.models.LoanRow
-import com.iiitnr.inventoryapp.ui.theme.LocalIsDarkTheme
 import com.iiitnr.inventoryapp.ui.theme.inventoryColors
 import kotlin.time.Instant
 
@@ -36,15 +34,12 @@ internal fun HolderCard(
     isOverdue: Boolean,
     now: Instant,
 ) {
-    val surface = MaterialTheme.colorScheme.surfaceContainerLow
-    val danger = MaterialTheme.inventoryColors.danger
-    val container = if (isOverdue) lerp(surface, danger, if (LocalIsDarkTheme.current) 0.14f else 0.07f) else surface
-    val border = if (isOverdue) danger.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant
+    val tint = cardTint(MaterialTheme.inventoryColors.danger, isOverdue)
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = container),
+        colors = CardDefaults.cardColors(containerColor = tint.container),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = BorderStroke(1.dp, border),
+        border = BorderStroke(1.dp, tint.border),
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             HolderHeader(group, isOverdue)

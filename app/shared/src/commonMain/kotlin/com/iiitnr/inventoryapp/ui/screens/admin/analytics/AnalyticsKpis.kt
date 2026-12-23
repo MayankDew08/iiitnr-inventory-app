@@ -24,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -107,18 +106,15 @@ private fun KpiTile(
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
-    val surface = MaterialTheme.colorScheme.surfaceContainerLow
-    val tint = if (LocalIsDarkTheme.current) 0.14f else 0.07f
     // Only a tile that needs attention takes its accent; the rest stay neutral.
-    val container = if (kpi.alert) lerp(surface, kpi.accent, tint) else surface
-    val border = if (kpi.alert) kpi.accent.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant
+    val tint = cardTint(kpi.accent, kpi.alert)
     val valueColor = if (kpi.alert) kpi.accent else MaterialTheme.colorScheme.onSurface
     Card(
         onClick = onClick,
         modifier = modifier.handCursor(),
-        colors = CardDefaults.cardColors(containerColor = container),
+        colors = CardDefaults.cardColors(containerColor = tint.container),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = BorderStroke(1.dp, border),
+        border = BorderStroke(1.dp, tint.border),
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -6,20 +6,38 @@ import com.iiitnr.inventoryapp.data.models.ComponentCategory
 import com.iiitnr.inventoryapp.data.models.ComponentLocation
 import com.iiitnr.inventoryapp.data.models.LoanHolder
 import com.iiitnr.inventoryapp.data.models.LoanRow
+import com.iiitnr.inventoryapp.data.models.LoanState
 import com.iiitnr.inventoryapp.data.models.RestockRow
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
-/** The pages a dashboard tile opens. Pending has none: it opens the Requests screen. */
+/**
+ * The pages a dashboard tile opens. Pending has none: it opens the Requests screen.
+ * [loanState] is set for the who-holds-what pages and null for Low stock, which
+ * lists components instead and is the only one that follows the dashboard's period.
+ */
 enum class AnalyticsDetail(
     val title: String,
+    val loanState: LoanState?,
+    val searchHint: String,
 ) {
-    ON_LOAN("On loan"),
-    OVERDUE("Overdue"),
-    LOW_STOCK("Low stock"),
+    ON_LOAN("On loan", LoanState.ACTIVE, "Search component, name or email"),
+    OVERDUE("Overdue", LoanState.OVERDUE, "Search component, name or email"),
+    LOW_STOCK("Low stock", null, "Search components"),
 }
+
+/** "IoT Lab · Sensors · last 30 days"; only Low stock depends on the period. */
+fun filtersLabel(
+    detail: AnalyticsDetail,
+    filters: DashboardFilters,
+): String =
+    listOf(
+        filters.lab?.label ?: "All my labs",
+        filters.category?.label ?: "All categories",
+        if (detail.loanState == null) "last ${filters.range.label}" else "right now",
+    ).joinToString(" · ")
 
 /** The dashboard's filters, carried into a detail page so its list matches the tile. */
 data class DashboardFilters(

@@ -48,6 +48,7 @@ import com.iiitnr.inventoryapp.ui.theme.inventoryColors
 internal const val AXIS_LABEL_CHARS = 9
 
 /** A titled neutral card, per docs/ui-conventions.md, with an optional header action. */
+
 @Composable
 internal fun SectionCard(
     title: String,

@@ -140,6 +140,20 @@ class AnalyticsDetailTest {
         )
     }
 
+    @Test
+    fun theFiltersLineNamesThePeriodOnlyForLowStock() {
+        val filters = DashboardFilters(AnalyticsRange.LAST_7_DAYS, ComponentLocation.IOT_LAB, null)
+
+        assertEquals("IoT Lab · All categories · right now", filtersLabel(AnalyticsDetail.OVERDUE, filters))
+        assertEquals(
+            "All my labs · Sensors · last 7 days",
+            filtersLabel(
+                AnalyticsDetail.LOW_STOCK,
+                DashboardFilters(AnalyticsRange.LAST_7_DAYS, category = ComponentCategory.SENSORS),
+            ),
+        )
+    }
+
     // --- view model ---------------------------------------------------------
 
     @Test
@@ -191,6 +205,19 @@ class AnalyticsDetailTest {
 
         assertEquals(false, viewModel.errorMessage.isNullOrBlank())
         assertEquals(emptyList(), viewModel.holderGroups)
+    }
+
+    @Test
+    fun lowStockExportsTheRestockCsvForTheSameFilters() {
+        api.csv = "name,available\nServo,0"
+        val viewModel = AnalyticsDetailViewModel(FakeTokens(), api, now = { now })
+        viewModel.open(AnalyticsDetail.LOW_STOCK, DashboardFilters(lab = ComponentLocation.IOT_LAB))
+        var result: CsvExport? = null
+
+        viewModel.exportRestockCsv { result = it }
+
+        assertEquals(CsvExport.Ready("name,available\nServo,0"), result)
+        assertEquals("IoT_Lab", api.queries.last().lab)
     }
 
     // --- fixtures -----------------------------------------------------------
@@ -251,6 +278,7 @@ class AnalyticsDetailTest {
         var loans: List<LoanRow> = emptyList()
         var restock: List<RestockRow> = emptyList()
         var failWith: Throwable? = null
+        var csv = ""
 
         override suspend fun getLoans(
             token: String,
@@ -270,6 +298,14 @@ class AnalyticsDetailTest {
             queries += query
             failWith?.let { throw it }
             return RestockResponse(restock)
+        }
+
+        override suspend fun exportRestockCsv(
+            token: String,
+            query: AnalyticsQuery,
+        ): String {
+            queries += query
+            return csv
         }
     }
 }

@@ -16,6 +16,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.iiitnr.inventoryapp.data.models.LoanState
 import com.iiitnr.inventoryapp.ui.components.common.AppTopBar
 import com.iiitnr.inventoryapp.ui.components.common.ErrorContent
 import com.iiitnr.inventoryapp.ui.components.common.NarrowContentWidth
@@ -42,10 +45,14 @@ fun AnalyticsDetailScreen(
     detail: AnalyticsDetail,
     filters: DashboardFilters,
     onNavigateBack: () -> Unit,
+    onExportCsv: ((String) -> Boolean)? = null,
     viewModel: AnalyticsDetailViewModel = koinViewModel(),
 ) {
     LaunchedEffect(detail, filters) { viewModel.open(detail, filters) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val export = rememberRestockExport(viewModel::exportRestockCsv, onExportCsv, snackbarHostState)
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             Column {
                 AppTopBar(title = detail.title, onNavigateBack = onNavigateBack, maxContentWidth = NarrowContentWidth)
@@ -77,16 +84,9 @@ fun AnalyticsDetailScreen(
                 SearchBar(
                     searchQuery = viewModel.search,
                     onSearchQueryChange = { viewModel.search = it },
-                    placeholder =
-                        if (detail ==
-                            AnalyticsDetail.LOW_STOCK
-                        ) {
-                            "Search components"
-                        } else {
-                            "Search component, name or email"
-                        },
+                    placeholder = detail.searchHint,
                 )
-                DetailBody(viewModel, detail)
+                DetailBody(viewModel, detail, export)
             }
         }
     }
@@ -96,6 +96,7 @@ fun AnalyticsDetailScreen(
 private fun DetailBody(
     viewModel: AnalyticsDetailViewModel,
     detail: AnalyticsDetail,
+    export: RestockExport,
 ) {
     val error = viewModel.errorMessage
     when {
@@ -106,9 +107,9 @@ private fun DetailBody(
             }
         else -> {
             if (viewModel.isLoading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
-            when (detail) {
-                AnalyticsDetail.LOW_STOCK -> LowStockList(viewModel)
-                else -> LoansList(viewModel, isOverdue = detail == AnalyticsDetail.OVERDUE)
+            when (val state = detail.loanState) {
+                null -> LowStockList(viewModel, export)
+                else -> LoansList(viewModel, isOverdue = state == LoanState.OVERDUE)
             }
         }
     }
@@ -122,14 +123,22 @@ private fun LoansList(
     val groups = viewModel.holderGroups
     val now = remember { viewModel.now() }
     val colors = MaterialTheme.inventoryColors
+    val items = groups.sumOf { it.items }.toString()
+    val requests = groups.sumOf { g -> g.loans.distinctBy { it.requestId }.size }.toString()
+    // Lead with the number the tile shows: requests for On loan, items for Overdue.
     Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        Headline(
-            value = groups.sumOf { it.items }.toString(),
-            label = if (isOverdue) "items overdue" else "items out",
-            color = if (isOverdue && groups.isNotEmpty()) colors.danger else MaterialTheme.colorScheme.onSurface,
-        )
+        if (isOverdue) {
+            Headline(
+                value = items,
+                label = "items overdue",
+                color = if (groups.isNotEmpty()) colors.danger else MaterialTheme.colorScheme.onSurface,
+            )
+            Headline(value = requests, label = "requests")
+        } else {
+            Headline(value = requests, label = "requests out")
+            Headline(value = items, label = "items")
+        }
         Headline(value = groups.size.toString(), label = if (groups.size == 1) "person" else "people")
-        Headline(value = groups.sumOf { g -> g.loans.distinctBy { it.requestId }.size }.toString(), label = "requests")
     }
     if (groups.isEmpty()) {
         EmptyNote(
@@ -144,7 +153,10 @@ private fun LoansList(
 }
 
 @Composable
-private fun LowStockList(viewModel: AnalyticsDetailViewModel) {
+private fun LowStockList(
+    viewModel: AnalyticsDetailViewModel,
+    export: RestockExport,
+) {
     var filter by remember { mutableStateOf<CoverUrgency?>(null) }
     val rows = viewModel.lowStock
     val shown = rows.filter { filter == null || coverUrgency(it) == filter }
@@ -170,6 +182,10 @@ private fun LowStockList(viewModel: AnalyticsDetailViewModel) {
         title = "Below demand",
         subtitle = "Fewest days of stock left first",
         modifier = Modifier.fillMaxWidth(),
+        action =
+            export.run?.let { run ->
+                { ExportCsvButton(enabled = true, isExporting = export.isExporting, onClick = run) }
+            },
     ) {
         UrgencyFilter(urgencyCounts(rows), filter, onSelect = { filter = if (filter == it) null else it })
         shown.forEachIndexed { index, row ->
@@ -178,14 +194,3 @@ private fun LowStockList(viewModel: AnalyticsDetailViewModel) {
         }
     }
 }
-
-/** "IoT Lab · Sensors · last 30 days"; the period only matters for Low stock. */
-private fun filtersLabel(
-    detail: AnalyticsDetail,
-    filters: DashboardFilters,
-): String =
-    listOfNotNull(
-        filters.lab?.label ?: "All my labs",
-        filters.category?.label ?: "All categories",
-        if (detail == AnalyticsDetail.LOW_STOCK) "last ${filters.range.label}" else "right now",
-    ).joinToString(" · ")
