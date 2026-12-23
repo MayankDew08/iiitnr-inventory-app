@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,9 +83,14 @@ fun RequestsScreen(
     viewModel: RequestsViewModel = koinViewModel(),
     notificationsViewModel: NotificationsViewModel = koinViewModel(),
 ) {
-    // Opened from a dashboard tile (e.g. Pending): start on that status.
+    // Opened from a dashboard tile (e.g. Pending): start on that status once,
+    // so a filter the user changes afterwards survives coming back here.
+    var presetApplied by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(initialStatusFilter) {
-        initialStatusFilter?.let { viewModel.statusFilter = setOf(it) }
+        if (initialStatusFilter != null && !presetApplied) {
+            viewModel.statusFilter = setOf(initialStatusFilter)
+            presetApplied = true
+        }
     }
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
